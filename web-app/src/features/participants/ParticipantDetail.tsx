@@ -7,17 +7,19 @@ import type { Meter } from '../../api/types'
 import { errorText } from '../../errors'
 import { formatPercent } from '../../format'
 import { texts } from '../../texts'
+import { UsageHistory } from '../participant-view/UsageHistory'
 import { ApplianceEditor } from './ApplianceEditor'
 import type { ParticipantRow } from './ParticipantTable'
 
 interface Props {
   row: ParticipantRow
   unlinkedMeters: Meter[]
+  historyEnd: string | null // last day with data, for the consumption history
   onChanged: () => void
   onDeleted: () => void
 }
 
-export function ParticipantDetail({ row, unlinkedMeters, onChanged, onDeleted }: Props) {
+export function ParticipantDetail({ row, unlinkedMeters, historyEnd, onChanged, onDeleted }: Props) {
   const t = texts.participantsPage
   const { participant } = row
   const [name, setName] = useState(participant.name)
@@ -60,10 +62,10 @@ export function ParticipantDetail({ row, unlinkedMeters, onChanged, onDeleted }:
 
   return (
     <>
-      <p><Link to="/deelnemers">{t.backToList}</Link></p>
+      <p><Link to="/beheer/deelnemers">{t.backToList}</Link></p>
       <div className="page-title title-row">
         <h1>{participant.name}</h1>
-        <Link to={`/deelnemer/${participant.id}`}>{t.viewAsParticipant} →</Link>
+        <Link to={`/deelnemer/morgen?als=${participant.id}`}>{t.viewAsParticipant} →</Link>
       </div>
 
       <dl className="facts">
@@ -72,6 +74,13 @@ export function ParticipantDetail({ row, unlinkedMeters, onChanged, onDeleted }:
         <div><dt>{t.columns.shared}</dt><dd>{row.sharedShare === null ? t.none : formatPercent(row.sharedShare)}</dd></div>
         <div><dt>{t.columns.advice}</dt><dd>{row.answered ? `${row.followed} / ${row.answered}` : t.none}</dd></div>
       </dl>
+
+      {historyEnd && (
+        <section aria-labelledby="usage-title">
+          <h2 id="usage-title">{texts.historyPage.adminTitle}</h2>
+          <UsageHistory participantId={participant.id} today={historyEnd} />
+        </section>
+      )}
 
       <section aria-labelledby="name-title">
         <h2 id="name-title">{t.name}</h2>

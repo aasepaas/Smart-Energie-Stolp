@@ -57,6 +57,7 @@ All endpoints are under `/v1`. Interactive documentation: `/docs`. P = participa
 | GET | `/prices?start&end` | ✓ | ✓ | ✓ | ✓ | Dynamic day-ahead prices |
 | GET | `/forecasts/latest-day` | own | | ✓ | ✓ | Local day of the most recent forecast ("the coming forecast") |
 | GET | `/forecasts/community?start&end&bucket` | ✓ | ✓ | ✓ | ✓ | Expected feed-in, consumption and solar surplus of the whole community: the sum of all participants' latest P50, only for quarters with at least 3 participants (database function `community_forecast()`, migration `0005`) |
+| GET | `/tariffs` | ✓ | ✓ | ✓ | ✓ | Tariffs of the price indication (settings or defaults) |
 | GET | `/savings?start&end&participant_id` | own | community | ✓ | ✓ | Price indication: what shared energy saves compared with a normal dynamic contract, for a participant and for the community |
 | GET | `/readings?start&end&bucket&participant_id` | own | | ✓ | ✓ | Consumption, feed-in and share of shared energy per participant |
 | GET | `/forecasts?start&end&participant_id` | own | | ✓ | ✓ | Latest P10/P50/P90 forecast per quarter hour |

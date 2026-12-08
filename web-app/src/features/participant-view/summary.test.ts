@@ -2,6 +2,7 @@ import { describe, expect, it } from 'vitest'
 import type { Advice, CommunityForecastBucket, Forecast } from '../../api/types'
 import {
   adviceLabel, adviceSaving, cheapestWindow, expectedUse, followStats, pricesPerHour, shortName, sunWindow, surplusPerHour,
+  usagePerHour,
 } from './summary'
 
 // 1 April 2026 is summer time: local = UTC + 2
@@ -62,6 +63,18 @@ const advice = (feedback: Advice['feedback'], effect: number | null): Advice => 
   suggested_start: '2026-04-01T10:00:00Z',
   suggested_end: '2026-04-01T10:30:00Z', impact: 'medium', expected_shared_kwh: 2, feedback,
   measured_effect_kwh: effect,
+})
+
+describe('usagePerHour', () => {
+  it('sums the expected quarter consumption per hour', () => {
+    const quarter = (minute: number, p50: number | null): Forecast => ({
+      participant_id: 'p', ts: `2026-04-01T18:${String(minute).padStart(2, '0')}:00Z`, run_date: '2026-03-31',
+      to_grid_p10: null, to_grid_p50: null, to_grid_p90: null, from_grid_p10: null, from_grid_p50: p50,
+      from_grid_p90: null, model_version: 'x',
+    })
+    expect(usagePerHour([quarter(0, 0.2), quarter(15, 0.3), quarter(30, null), quarter(45, 0.1)]))
+      .toEqual([{ ts: '2026-04-01T18:00:00.000Z', hour: '20:00', kwh: 0.6 }])
+  })
 })
 
 describe('adviceSaving', () => {

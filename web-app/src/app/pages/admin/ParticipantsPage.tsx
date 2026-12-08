@@ -3,15 +3,15 @@
 
 import { useCallback, useEffect, useMemo, useState, type FormEvent } from 'react'
 import { useNavigate, useParams } from 'react-router'
-import { api } from '../../api/client'
-import type { Advice, Appliance, Meter, Participant, ParticipantReading } from '../../api/types'
-import { errorText } from '../../errors'
-import { ParticipantDetail } from '../../features/participants/ParticipantDetail'
-import { participantRows, ParticipantTable } from '../../features/participants/ParticipantTable'
-import { formatDate, periodRange, type Period } from '../../format'
-import { texts } from '../../texts'
-import { PageTitle } from '../PageTitle'
-import { useLatestImport } from '../useLatestImport'
+import { api } from '../../../api/client'
+import type { Advice, Appliance, Meter, Participant, ParticipantReading } from '../../../api/types'
+import { errorText } from '../../../errors'
+import { ParticipantDetail } from '../../../features/participants/ParticipantDetail'
+import { participantRows, ParticipantTable } from '../../../features/participants/ParticipantTable'
+import { formatDate, periodRange, type Period } from '../../../format'
+import { texts } from '../../../texts'
+import { PageTitle } from '../../PageTitle'
+import { useLatestImport } from '../../useLatestImport'
 
 interface Data {
   participants: Participant[]
@@ -66,8 +66,9 @@ export function ParticipantsPage() {
             key={row.participant.id}
             row={row}
             unlinkedMeters={data.unlinked}
+            historyEnd={initialPeriod?.to ?? null}
             onChanged={reload}
-            onDeleted={() => reload().then(() => navigate('/deelnemers'))}
+            onDeleted={() => reload().then(() => navigate('/beheer/deelnemers'))}
           />
         ) : (
           <p>{t.notFound}</p>
@@ -88,7 +89,7 @@ export function ParticipantsPage() {
           </p>
           <NewParticipant onCreated={async (id) => {
             await reload()
-            navigate(`/deelnemers/${id}`)
+            navigate(`/beheer/deelnemers/${id}`)
           }} onError={setError} />
         </div>
         {data && (rows.length === 0 ? <p className="muted">{t.empty}</p> : <ParticipantTable rows={rows} />)}

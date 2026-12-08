@@ -485,6 +485,8 @@ def test_tariffs_come_from_settings(d):
         # a participant cannot read settings, but gets the tariff through tariff_settings()
         r = c.get("/v1/savings", headers=bearer(d["participant"]), params={"start": START, "end": END})
         assert r.json()["tariffs"]["stolp_eur_per_kwh"] == 0.05
+        assert c.get("/v1/tariffs", headers=bearer(d["viewer"])).json() == {
+            "stolp_eur_per_kwh": 0.05, "dynamic_surcharge_eur_per_kwh": 0.16}
         assert c.get("/v1/settings", headers=bearer(d["participant"])).status_code == 403
     finally:
         with psycopg.connect(ADMIN_URL, autocommit=True) as conn:

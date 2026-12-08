@@ -1,15 +1,15 @@
 // Page 1: overview of the Energie Stolp, with CSV import and community simultaneity.
 
 import { useEffect, useState } from 'react'
-import type { ImportRecord } from '../../api/types'
-import { ImportHistory } from '../../features/data-import/ImportHistory'
-import { UploadPanel } from '../../features/data-import/UploadPanel'
-import { CommunityForecastSection } from '../../features/data-view/CommunityForecastSection'
-import { SimultaneityDashboard } from '../../features/data-view/SimultaneityDashboard'
-import { periodOf, type Period } from '../../format'
-import { texts } from '../../texts'
-import { PageTitle } from '../PageTitle'
-import { useLatestImport } from '../useLatestImport'
+import type { ImportRecord } from '../../../api/types'
+import { ImportHistory } from '../../../features/data-import/ImportHistory'
+import { UploadPanel } from '../../../features/data-import/UploadPanel'
+import { CommunityForecastSection } from '../../../features/data-view/CommunityForecastSection'
+import { SimultaneityDashboard } from '../../../features/data-view/SimultaneityDashboard'
+import { periodOf, type Period } from '../../../format'
+import { texts } from '../../../texts'
+import { PageTitle } from '../../PageTitle'
+import { useLatestImport } from '../../useLatestImport'
 
 export function CommunityPage() {
   const { imports, initialPeriod, error, reload } = useLatestImport()

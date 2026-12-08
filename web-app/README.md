@@ -2,35 +2,50 @@
 
 Container **Web app** (C4 view 3.1): single-page application in React and TypeScript. It only talks to the Frontend API; all data is read and written through it.
 
-## Current state: demo with three pages
+## Current state: demo with two areas
 
-There is no login form and there are no roles yet. The API client logs in silently with a demo administrator account from `.env.local` and keeps the token in memory. Never use this outside local development: the password ends up in the JavaScript bundle.
+The administrator area and the participant area are separate, each with its own tabs.
 
-| Route | Page | Frontend API |
+**Login (`/login`)**: one login screen for both roles (demo: no check yet, Enter logs in). The demo administrator address (`VITE_DEMO_EMAIL`, e.g. `admin@example.org`) or an address like `beheerder@...` opens the admin area; `p02@example.org` opens participant P02. Each area sends you back to the login screen without its own login.
+
+**Administrator (`/beheer`)**:
+
+| Route | Tab | Frontend API |
 | --- | --- | --- |
-| `/stolp` | **Overview Energie Stolp**: upload a CSV and follow the import, simultaneity of the community over a period (total, shared, feed-in, consumption, bar per day, table view), the forecast of the whole Stolp for the coming day or any other day (expected feed-in, consumption, surplus and simultaneity per hour, next to the measured values when the day has readings), latest imports | `POST /uploads`, `GET /uploads`, `GET /simultaneity`, `GET /forecasts/latest-day`, `GET /forecasts/community` |
-| `/deelnemers` | **Manage participants**: one table with all participants and their key figures over the period of the latest import (meters, appliances, consumption, feed-in, share from the Stolp, advice followed); add a participant | `/participants`, `/appliances`, `/meters`, `/readings`, `/advice` |
-| `/deelnemers/:id` | **One participant**: rename or delete, link and unlink meters, flexible appliances as an editable table: each with its own name, several of one kind allowed, kind "Overig" for custom appliances | same |
-| `/deelnemer/:id?` | **Participant screen**: what one participant sees after the daily forecast run (16:00), in plain language: the advice for **tomorrow** with times and the euros it saves, when the forecast was made, tomorrow's grid prices per hour, the expected solar surplus of the whole Stolp tomorrow (sum of all participants' forecasts), their expected use tomorrow, and what the Stolp contract saved them up to today compared with a normal dynamic contract (and what the whole Stolp saved). A demo bar above it chooses the participant and which day counts as today | `/advice`, `/prices`, `/forecasts`, `/forecasts/community`, `/savings`, `/simultaneity` |
+| `/beheer/stolp` | **Energiestolp**: import the CSV export (the administrator collects it from the grid operator), simultaneity over a period, forecast of the whole Stolp for the coming day or another day, latest imports | `/uploads`, `/simultaneity`, `/savings`, `/forecasts/latest-day`, `/forecasts/community` |
+| `/beheer/deelnemers/:id?` | **Deelnemers**: one table with all participants; a participant opens with their consumption history, meters and appliances | `/participants`, `/appliances`, `/meters`, `/readings`, `/advice` |
+| `/beheer/instellingen` | **Instellingen**: the energy price parameters of the price indication (Stolp tariff and surcharge of a dynamic contract) | `/tariffs`, `PUT /settings/{key}` |
+
+**Participant (`/deelnemer`)**: three tabs. A demo bar chooses which day counts as today (after the 16:00 forecast run).
+
+| Route | Tab | Frontend API |
+| --- | --- | --- |
+| `/deelnemer/morgen` | **Morgen**: advice for tomorrow, when solar energy is expected to be left over in the Stolp, the participant's own expected consumption per hour, tomorrow's grid prices; the three charts line up hour by hour with the advice windows shaded | `/advice`, `/forecasts`, `/forecasts/community`, `/prices`, `/tariffs` |
+| `/deelnemer/verbruik` | **Mijn verbruik**: own consumption in one day (per quarter hour, as measured), week (per day, Monday to Sunday), month (per day) or year (per month); choose which one with the arrows or any date in it; split into solar energy from the neighbours and the rest | `/readings` |
+| `/deelnemer/besparing` | **Besparing**: what the Stolp contract saved up to today compared with a normal dynamic contract, and what the whole Stolp saved | `/savings`, `/advice`, `/simultaneity` |
+
+The admin view of a participant has a link that opens their participant screen (`/deelnemer/morgen?als=<id>`).
 
 Notes:
 
+- All requests still use the demo administrator account from `.env.local`; the login only remembers (in this browser tab) that the administrator logged in and which participant is shown. The real login (`POST /v1/auth/login`, participant token, route guards) comes later. Never use the demo account outside local development: the password ends up in the JavaScript bundle.
 - The headline simultaneity is the API's total (sum of shared energy / sum of feed-in), never an average of daily percentages.
-- After an import the overview jumps to the period of that import; on start every page uses the period of the most recent import.
-- The participant screen avoids technical terms (no P10/P90, no kWh per quarter). It only shows what is known at 16:00: tomorrow's prices and forecast, not tomorrow's measurements. The run time is `FORECAST_TIME` in `src/features/participant-view/summary.ts`. The demo bar is outside the screen; later the participant logs in and the bar disappears. Giving feedback on advice is only allowed for the participant role, so the screen shows the reaction but cannot change it yet.
+- The participant screen avoids technical terms and only shows what is known at 16:00 (`FORECAST_TIME` in `src/features/participant-view/summary.ts`). Giving feedback on advice needs the participant's own token, so it is not possible yet.
+- Light and dark mode: every top bar has a switch. Without a choice the page follows the system setting; a choice is stored in this browser (`src/app/theme.ts`).
 - The style is deliberately plain: sections separated by rules, square corners, compact tables, one brand color (dark green).
 
 ## Structure
 
 | Folder | C4 component | Content |
 | --- | --- | --- |
-| `src/app/` | User interface | `App.tsx` (router, layout, navigation), `pages/` (one file per page), `app.css` (design tokens, light and dark) |
+| `src/app/` | User interface | `App.tsx` (router), `AdminLayout.tsx` and `ParticipantLayout.tsx` (two areas with their own tabs), `session.ts`, `pages/admin/` and `pages/participant/`, `app.css` (design tokens, light and dark) |
 | `src/api/` | API client | `client.ts` (fetch wrapper, silent demo login, one function per endpoint), `types.ts` |
 | `src/features/data-import/` | Data import | `UploadPanel.tsx`, `ImportHistory.tsx` |
 | `src/features/data-view/` | Data view | simultaneity dashboard and chart (Recharts) |
-| `src/features/participant-view/` | Data view (participant) | `AdviceSection.tsx`, `SunChart.tsx`, `SavingsSection.tsx`, `summary.ts` (plain-language calculations) |
+| `src/features/participant-view/` | Data view (participant) | `AdviceSection.tsx`, `HourBars.tsx` (hourly charts with advice windows), `UsageHistory.tsx`, `SavingsSection.tsx`, `summary.ts` and `history.ts` (plain-language calculations) |
 | `src/features/participants/` | (new: participant management) | `ParticipantTable.tsx`, `ParticipantDetail.tsx`, `ApplianceEditor.tsx` |
-| `src/auth/` | Authentication | later: login form, refresh token, route guards |
+| `src/features/settings/` | Settings | `TariffSettings.tsx` (energy price parameters) |
+| `src/app/pages/LoginPage.tsx` | Authentication | one login form for participants and the administrator (demo: no check yet); later the real login, refresh token and route guards |
 
 All Dutch UI text is in `src/texts.ts`; code stays in English. Formatting and period helpers (Dutch local days ↔ UTC) are in `src/format.ts`.
 

@@ -20,6 +20,7 @@ import type {
   Participant,
   ParticipantReading,
   SavingsResponse,
+  Tariffs,
   SimultaneityResponse,
   UploadAccepted,
 } from './types'
@@ -128,6 +129,17 @@ export const api = {
 
   prices(start: Date, end: Date) {
     return request<EnergyPrice[]>(`/prices?${period(start, end)}`)
+  },
+
+  /** Tariffs of the price indication (the settings, or the defaults). */
+  tariffs() {
+    return request<Tariffs>('/tariffs')
+  },
+
+  /** Create or replace a system setting (administrators only). */
+  putSetting(key: string, value: unknown) {
+    return request<{ key: string; value: unknown; updated_at: string }>(
+      `/settings/${encodeURIComponent(key)}`, json('PUT', { value }))
   },
 
   /** Price indication; with participantId also for that participant. */

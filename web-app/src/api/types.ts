@@ -142,8 +142,13 @@ export interface Savings {
   saving_eur: number
 }
 
+export interface Tariffs {
+  stolp_eur_per_kwh: number
+  dynamic_surcharge_eur_per_kwh: number
+}
+
 export interface SavingsResponse {
-  tariffs: { stolp_eur_per_kwh: number; dynamic_surcharge_eur_per_kwh: number }
+  tariffs: Tariffs
   participant: Savings | null
   community: Savings
   quarters_without_price: number

@@ -6,17 +6,60 @@ import type { ApplianceCategory } from './api/types'
 export const texts = {
   appTitle: 'Smart Energie Stolp',
 
-  nav: {
-    label: 'Hoofdmenu',
+  theme: {
+    label: { dark: 'Donkere modus', light: 'Lichte modus' },
+    switchTo: { dark: 'Wissel naar donkere modus', light: 'Wissel naar lichte modus' },
+  },
+
+  admin: {
+    area: 'Beheer',
+    navLabel: 'Beheer',
     community: 'Energiestolp',
-    participants: 'Deelnemers beheren',
-    participant: 'Deelnemer',
-    demoNote: 'Demo zonder inloggen',
+    participants: 'Deelnemers',
+    settings: 'Instellingen',
+    demoNote: 'Demo: inloggen zonder controle',
+    logout: 'Uitloggen',
+  },
+
+  participantNav: {
+    navLabel: 'Mijn omgeving',
+    tomorrow: 'Morgen',
+    usage: 'Mijn verbruik',
+    savings: 'Besparing',
+    logout: 'Uitloggen',
+  },
+
+  login: {
+    title: 'Inloggen',
+    intro: 'Deelnemers zien hier hun advies voor morgen, hun verbruik en hun besparing. De beheerder komt in het beheer.',
+    email: 'E-mailadres',
+    password: 'Wachtwoord',
+    submit: 'Inloggen',
+    demoNote: (adminEmail: string) =>
+      `Demo: inloggen werkt nog zonder controle. Met ${adminEmail} kom je in het beheer. Met een adres als p02@example.org zie je deelnemer P02; met een ander adres de eerste deelnemer met apparaten.`,
+    emailRequired: 'Vul je e-mailadres in.',
   },
 
   communityPage: {
     title: 'Overzicht Energiestolp',
-    intro: 'Meterdata importeren en de gelijktijdigheid van de hele gemeenschap bekijken.',
+    intro: 'Meterdata importeren en de gelijktijdigheid en voorspelling van de hele gemeenschap bekijken.',
+  },
+
+  settingsPage: {
+    title: 'Instellingen',
+    intro: 'Parameters waarmee de besparing van deelnemers en van de Stolp wordt berekend.',
+    tariffsTitle: 'Energieprijzen',
+    tariffsIntro:
+      'We vergelijken het Energie Stolp-contract met een gewoon dynamisch contract. Bij een dynamisch contract betaal je de uurprijs van de stroommarkt plus een opslag. Zonnestroom die binnen de Stolp wordt gedeeld, kost het Stolp-tarief.',
+    stolpTariff: 'Stolp-tarief (euro per kWh)',
+    stolpHelp: 'Wat een deelnemer betaalt voor zonnestroom die hij binnen de Stolp van zijn buren gebruikt.',
+    surcharge: 'Opslag dynamisch contract (euro per kWh)',
+    surchargeHelp: 'Energiebelasting, btw en de marge van de leverancier bovenop de uurprijs.',
+    example: (price: string, dynamic: string, stolp: string, saving: string) =>
+      `Voorbeeld: bij een uurprijs van ${price} kost een kWh met een dynamisch contract ${dynamic} en binnen de Stolp ${stolp}. Dat scheelt ${saving} per kWh.`,
+    save: 'Opslaan',
+    saved: 'Opgeslagen. De nieuwe prijzen gelden direct voor alle berekeningen.',
+    invalid: 'Vul voor beide prijzen een getal tussen 0 en 2 euro in.',
   },
 
   categories: {
@@ -84,10 +127,10 @@ export const texts = {
 
   participantPage: {
     demoLabel: 'Demo',
-    demoChoose: 'Bekijk het scherm van',
-    demoDay: 'zoals het eruitziet op',
+    demoDay: 'Doe alsof het is:',
     demoTime: (time: string) => `na ${time}`,
-    noParticipants: 'Nog geen deelnemers. Voeg ze toe bij Deelnemers beheren.',
+    noParticipants: 'Nog geen deelnemers. Voeg ze toe in de beheeromgeving.',
+    notFound: 'Deze deelnemer bestaat niet (meer). Log opnieuw in.',
     greeting: (name: string) => `Hallo ${name}`,
     intro: (today: string, time: string) => `Het is ${today}, na ${time}.`,
 
@@ -115,6 +158,11 @@ export const texts = {
     sunIntro: 'Hoe hoger de staaf, hoe meer zonnestroom er naar verwachting over is. Dat is het beste moment voor apparaten die kunnen wachten. We tellen hiervoor de voorspellingen van alle deelnemers bij elkaar op.',
     sunChartLabel: 'Staafdiagram: verwachte zonnestroom die morgen per uur over is in de Stolp',
     surplus: 'Verwachte zonnestroom over',
+    usageTitle: 'Jouw verwachte verbruik morgen',
+    usageIntro: 'Zo verwachten we dat je morgen stroom van het net gebruikt, per uur. Leg dit naast de zonnestroom hierboven: verbruik dat je naar de zonnige uren verschuift, komt van je buren.',
+    usageChartLabel: 'Staafdiagram: jouw verwachte stroomverbruik van het net per uur voor morgen',
+    usage: 'Jouw verwachte verbruik',
+    noUsage: 'Voor morgen is er nog geen voorspelling van je verbruik.',
 
     priceTitle: 'Wat stroom van het net morgen kost',
     priceIntro: 'De prijzen voor morgen zijn sinds vandaag bekend. Dit is wat je per kWh zou betalen met een gewoon dynamisch contract, inclusief belastingen.',
@@ -148,13 +196,36 @@ export const texts = {
     missingPrices: 'Voor een deel van de periode zijn nog geen prijzen bekend; die kwartieren tellen niet mee.',
   },
 
+  historyPage: {
+    title: 'Mijn verbruik',
+    intro: 'Hoeveel stroom je gebruikte en hoeveel daarvan zonnestroom van je buren was.',
+    kindLabel: 'Bekijk per',
+    kinds: { day: 'Dag', week: 'Week', month: 'Maand', year: 'Jaar' },
+    previous: { day: 'Vorige dag', week: 'Vorige week', month: 'Vorige maand', year: 'Vorig jaar' },
+    next: { day: 'Volgende dag', week: 'Volgende week', month: 'Volgende maand', year: 'Volgend jaar' },
+    chooseDate: 'Kies een datum',
+    chooseDateHelp: 'Je ziet de dag, week, maand of het jaar waarin deze datum valt.',
+    summary: (total: string, shared: string, share: string) =>
+      `Je gebruikte ${total} stroom van het net. Daarvan was ${shared} (${share}) zonnestroom van je buren in de Stolp.`,
+    feedIn: (kwh: string) => `Je leverde zelf ${kwh} zonnestroom terug.`,
+    noFeedIn: 'Je leverde in deze periode geen stroom terug.',
+    empty: 'Voor deze periode zijn er (nog) geen metingen.',
+    chartTitle: { quarter: 'Je verbruik per kwartier', day: 'Je verbruik per dag', month: 'Je verbruik per maand' },
+    chartLabel: 'Gestapeld staafdiagram: je stroomverbruik, verdeeld in zonnestroom van je buren en overige stroom van het net',
+    fromStolp: 'Zonnestroom van je buren',
+    fromElsewhere: 'Overige stroom van het net',
+    showTable: 'Toon als tabel',
+    columns: { when: 'Wanneer', total: 'Verbruik (kWh)', shared: 'Van je buren (kWh)', feedIn: 'Teruggeleverd (kWh)' },
+    adminTitle: 'Verbruik',
+  },
+
   common: {
     loading: 'Laden…',
   },
 
   import: {
     title: 'Meterdata importeren',
-    intro: 'Kies de CSV-export van de netbeheerder. De import draait op de achtergrond.',
+    intro: 'Upload hier als beheerder de CSV-export met meterdata. Die export haal je een paar keer per jaar op bij de netbeheerder. De import draait op de achtergrond.',
     chooseFile: 'CSV-bestand',
     submit: 'Importeren',
     uploading: 'Bestand wordt verstuurd…',

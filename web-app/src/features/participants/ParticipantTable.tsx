@@ -58,9 +58,9 @@ export function ParticipantTable({ rows }: { rows: ParticipantRow[] }) {
         </thead>
         <tbody>
           {rows.map((row) => (
-            <tr key={row.participant.id} onClick={() => navigate(`/deelnemers/${row.participant.id}`)}>
+            <tr key={row.participant.id} onClick={() => navigate(`/beheer/deelnemers/${row.participant.id}`)}>
               <td className="name-cell">
-                <Link to={`/deelnemers/${row.participant.id}`} onClick={(event) => event.stopPropagation()}>
+                <Link to={`/beheer/deelnemers/${row.participant.id}`} onClick={(event) => event.stopPropagation()}>
                   {row.participant.name}
                 </Link>
               </td>

@@ -23,6 +23,16 @@ def _savings(row: dict, stolp_tariff: float) -> Savings:
                    cost_stolp_eur=round(stolp, 2), saving_eur=round(dynamic - stolp, 2))
 
 
+@router.get("/tariffs", response_model=Tariffs)
+def tariffs(user: Principal = allow(*EVERYONE),
+            db: Session = Depends(get_session, scope="function")):
+    """The tariffs the price indication uses: the settings, or the defaults when an
+    administrator has not set them. Change them with PUT /v1/settings/{key}."""
+    values = query_builder.tariffs(db)
+    return Tariffs(stolp_eur_per_kwh=values["tariff_stolp_eur_per_kwh"],
+                   dynamic_surcharge_eur_per_kwh=values["tariff_dynamic_surcharge_eur_per_kwh"])
+
+
 @router.get("/savings", response_model=SavingsResponse)
 def savings(start: AwareDatetime, end: AwareDatetime, participant_id: UUID | None = None,
             user: Principal = allow(*EVERYONE),

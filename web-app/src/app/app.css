@@ -21,6 +21,7 @@
   --series-1: #2a78d6;
   --series-2: #eb6834;
   --sun: #b88700;
+  --price: #7a7a74;
   --window: rgba(30, 91, 61, 0.12);
   --good: #1e6b3d;
   --critical: #b42318;
@@ -50,6 +51,7 @@
     --series-1: #3987e5;
     --series-2: #d95926;
     --sun: #c98500;
+    --price: #8f8e86;
     --window: rgba(95, 184, 137, 0.18);
     --good: #6fcf97;
     --critical: #f28b82;
@@ -76,6 +78,7 @@
   --series-1: #3987e5;
   --series-2: #d95926;
   --sun: #c98500;
+  --price: #8f8e86;
   --window: rgba(95, 184, 137, 0.18);
   --good: #6fcf97;
   --critical: #f28b82;
@@ -288,6 +291,8 @@ button.danger,
 }
 
 input[type='text'],
+input[type='email'],
+input[type='password'],
 input[type='number'],
 input[type='time'],
 input[type='date'],
@@ -890,4 +895,171 @@ td:last-child {
 
 .swatch-from-grid {
   border-color: var(--series-2);
+}
+
+/* ---------- Two areas, login and settings ---------- */
+
+.area {
+  font-weight: 400;
+  color: var(--text-secondary);
+  margin-left: 6px;
+}
+
+.top-bar-end {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 4px 16px;
+  margin-left: auto;
+  font-size: 0.875rem;
+}
+
+.top-bar-end .demo-note {
+  margin-left: 0;
+}
+
+.who {
+  font-weight: 600;
+}
+
+.login {
+  max-width: 380px;
+  margin: 24px 0 0;
+}
+
+.login form {
+  display: grid;
+  gap: 14px;
+  margin: 20px 0 16px;
+}
+
+.login input {
+  width: 100%;
+}
+
+.login button {
+  justify-self: start;
+}
+
+.inline-label {
+  display: inline-block;
+  margin: 4px 0 8px;
+}
+
+.swatch-grid {
+  background: var(--series-1);
+}
+
+.settings-form {
+  display: grid;
+  gap: 16px;
+  max-width: 560px;
+  margin-top: 12px;
+}
+
+.settings-form label {
+  display: grid;
+  gap: 2px;
+}
+
+.settings-form input {
+  width: 140px;
+}
+
+.help {
+  font-size: 0.8125rem;
+  color: var(--text-muted);
+}
+
+.example {
+  margin: 0;
+  padding: 8px 12px;
+  background: var(--subtle);
+  border-left: 3px solid var(--rule);
+  font-size: 0.9375rem;
+}
+
+.field-label {
+  display: block;
+  font-size: 0.8125rem;
+  color: var(--text-secondary);
+  margin-bottom: 2px;
+}
+
+.participant-screen section h3 {
+  margin-top: 24px;
+}
+
+/* ---------- Consumption history: kind of period and which one ---------- */
+
+.history-controls {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: flex-end;
+  gap: 12px 24px;
+  margin: 8px 0 12px;
+}
+
+.segmented {
+  display: inline-flex;
+}
+
+.segmented button {
+  background: var(--page);
+  color: var(--text-primary);
+  border: 1px solid var(--rule);
+  font-weight: 500;
+  padding: 6px 14px;
+  border-radius: 0;
+}
+
+.segmented button + button {
+  border-left: none;
+}
+
+.segmented button:first-child {
+  border-radius: 2px 0 0 2px;
+}
+
+.segmented button:last-child {
+  border-radius: 0 2px 2px 0;
+}
+
+.segmented button.active {
+  background: var(--brand);
+  border-color: var(--brand);
+  color: var(--brand-text);
+}
+
+.period-nav {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.period-nav button {
+  padding: 4px 12px;
+  font-size: 1.125rem;
+  line-height: 1.2;
+}
+
+.period-name {
+  min-width: 15rem;
+  text-align: center;
+  font-weight: 600;
+}
+
+.date-jump input {
+  font-size: 0.875rem;
+}
+
+@media (max-width: 720px) {
+  .period-name {
+    min-width: 0;
+    flex: 1;
+  }
+
+  .period-nav {
+    width: 100%;
+  }
 }

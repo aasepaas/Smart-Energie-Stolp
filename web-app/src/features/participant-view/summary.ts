@@ -28,6 +28,25 @@ export function sunWindow(hours: HourSurplus[]): { from: string; to: string } | 
   return { from: sunny[0].hour, to: formatTime(last) }
 }
 
+export interface HourUsage {
+  ts: string
+  hour: string // HH:mm, local time
+  kwh: number // expected consumption from the grid (P50) in this hour
+}
+
+/** The participant's expected consumption from the grid per hour (sum of the quarter P50). */
+export function usagePerHour(forecasts: Forecast[]): HourUsage[] {
+  const hours = new Map<number, number>()
+  for (const f of forecasts) {
+    const start = Math.floor(Date.parse(f.ts) / 3_600_000) * 3_600_000
+    hours.set(start, (hours.get(start) ?? 0) + (f.from_grid_p50 ?? 0))
+  }
+  return [...hours.entries()].sort(([a], [b]) => a - b).map(([start, kwh]) => {
+    const ts = new Date(start).toISOString()
+    return { ts, hour: formatTime(ts), kwh: Math.round(kwh * 1000) / 1000 }
+  })
+}
+
 export interface HourPrice {
   ts: string
   hour: string // HH:mm, local time

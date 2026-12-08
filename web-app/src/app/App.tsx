@@ -1,42 +1,49 @@
-// User interface (component 'User interface' in C4 3.1): router and layout.
-// Demo version: no login and no route guards yet; every page uses the demo account.
+// User interface (component 'User interface' in C4 3.1): router with two separate areas.
+//
+//   /login          login for participants and the administrator (demo: no check yet)
+//   /beheer/...     administrator: Energiestolp, Deelnemers, Instellingen
+//   /deelnemer/...  participant: Morgen, Mijn verbruik, Besparing
+//
+// Demo version: every request still uses the demo account; there are no route guards
+// per role yet. The participant area only remembers which participant logged in.
 
-import { BrowserRouter, Navigate, NavLink, Outlet, Route, Routes } from 'react-router'
-import { texts } from '../texts'
-import { CommunityPage } from './pages/CommunityPage'
-import { ParticipantPage } from './pages/ParticipantPage'
-import { ParticipantsPage } from './pages/ParticipantsPage'
+import { BrowserRouter, Navigate, Route, Routes } from 'react-router'
+import { AdminLayout } from './AdminLayout'
+import { CommunityPage } from './pages/admin/CommunityPage'
+import { ParticipantsPage } from './pages/admin/ParticipantsPage'
+import { SettingsPage } from './pages/admin/SettingsPage'
+import { HistoryPage } from './pages/participant/HistoryPage'
+import { LoginPage } from './pages/LoginPage'
+import { SavingsPage } from './pages/participant/SavingsPage'
+import { TomorrowPage } from './pages/participant/TomorrowPage'
+import { ParticipantLayout } from './ParticipantLayout'
 
 export function App() {
   return (
     <BrowserRouter>
       <Routes>
-        <Route element={<Layout />}>
-          <Route index element={<Navigate to="/stolp" replace />} />
+        <Route index element={<Navigate to="/login" replace />} />
+
+        <Route path="beheer" element={<AdminLayout />}>
+          <Route index element={<Navigate to="stolp" replace />} />
           <Route path="stolp" element={<CommunityPage />} />
           <Route path="deelnemers/:participantId?" element={<ParticipantsPage />} />
-          <Route path="deelnemer/:participantId?" element={<ParticipantPage />} />
-          <Route path="*" element={<Navigate to="/stolp" replace />} />
+          <Route path="instellingen" element={<SettingsPage />} />
         </Route>
+
+        <Route path="login" element={<LoginPage />} />
+        <Route path="deelnemer" element={<ParticipantLayout />}>
+          <Route index element={<Navigate to="morgen" replace />} />
+          <Route path="morgen" element={<TomorrowPage />} />
+          <Route path="verbruik" element={<HistoryPage />} />
+          <Route path="besparing" element={<SavingsPage />} />
+        </Route>
+
+        {/* earlier addresses of the demo */}
+        <Route path="stolp" element={<Navigate to="/beheer/stolp" replace />} />
+        <Route path="deelnemers/*" element={<Navigate to="/beheer/deelnemers" replace />} />
+        <Route path="*" element={<Navigate to="/login" replace />} />
       </Routes>
     </BrowserRouter>
-  )
-}
-
-function Layout() {
-  const link = ({ isActive }: { isActive: boolean }) => (isActive ? 'nav-link active' : 'nav-link')
-  return (
-    <div className="page">
-      <header className="top-bar">
-        <span className="app-title">{texts.appTitle}</span>
-        <nav aria-label={texts.nav.label} className="nav">
-          <NavLink to="/stolp" className={link}>{texts.nav.community}</NavLink>
-          <NavLink to="/deelnemers" className={link}>{texts.nav.participants}</NavLink>
-          <NavLink to="/deelnemer" className={link}>{texts.nav.participant}</NavLink>
-        </nav>
-        <span className="demo-note">{texts.nav.demoNote}</span>
-      </header>
-      <Outlet />
-    </div>
   )
 }
