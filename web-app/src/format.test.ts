@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { formatKwh, formatPercent, isValidPeriod, lastDays, periodOf, periodRange } from './format'
+import { formatKwh, formatKwhPlain, formatPercent, isValidPeriod, lastDays, periodOf, periodRange } from './format'
 
 describe('periodRange', () => {
   it('runs from Dutch midnight to the midnight after the last day', () => {
@@ -47,5 +47,7 @@ describe('formatting', () => {
     expect(formatPercent(null)).toBe('–')
     expect(formatKwh(2594.581)).toBe('2.595 kWh')
     expect(formatKwh(8.5)).toBe('8,5 kWh')
+    expect(formatKwhPlain(6.876)).toBe('6,9 kWh')
+    expect(formatKwhPlain(38.4)).toBe('38 kWh')
   })
 })

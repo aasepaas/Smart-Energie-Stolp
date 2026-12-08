@@ -9,6 +9,17 @@ export function formatPercent(value: number | null): string {
   return value === null ? '–' : percent.format(value)
 }
 
+const euro = new Intl.NumberFormat('nl-NL', { style: 'currency', currency: 'EUR' })
+
+export function formatEuro(value: number): string {
+  return euro.format(value)
+}
+
+/** kWh for participants: one decimal below 10, whole numbers above. */
+export function formatKwhPlain(value: number): string {
+  return `${value.toLocaleString('nl-NL', { maximumFractionDigits: Math.abs(value) < 10 ? 1 : 0 })} kWh`
+}
+
 export function formatKwh(value: number): string {
   const digits = Math.abs(value) < 10 ? 2 : Math.abs(value) < 100 ? 1 : 0
   return `${value.toLocaleString('nl-NL', { maximumFractionDigits: digits })} kWh`
@@ -21,6 +32,16 @@ export function formatDay(ts: string, withWeekday = false): string {
     month: 'short',
     ...(withWeekday ? { weekday: 'short' } : {}),
   })
+}
+
+/** HH:mm in Dutch local time. */
+export function formatTime(ts: string): string {
+  return new Date(ts).toLocaleTimeString('nl-NL', { timeZone: TIME_ZONE, hour: '2-digit', minute: '2-digit' })
+}
+
+/** A yyyy-mm-dd day as "zo 12 apr". */
+export function formatDate(day: string, withWeekday = true): string {
+  return formatDay(`${day}T12:00:00Z`, withWeekday)
 }
 
 export function formatDateTime(ts: string): string {
@@ -66,7 +87,7 @@ export function isValidPeriod(period: Period): boolean {
     && period.from <= period.to
 }
 
-function addDays(day: string, days: number): string {
+export function addDays(day: string, days: number): string {
   const [y, m, d] = day.split('-').map(Number)
   return new Date(Date.UTC(y, m - 1, d + days)).toISOString().slice(0, 10)
 }

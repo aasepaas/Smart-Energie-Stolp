@@ -52,7 +52,7 @@ export function UploadPanel({ onImported }: Props) {
   }
 
   return (
-    <section className="card" aria-labelledby="import-title">
+    <section aria-labelledby="import-title">
       <h2 id="import-title">{texts.import.title}</h2>
       <p className="muted">{texts.import.intro}</p>
       <form className="upload-form" onSubmit={submit}>

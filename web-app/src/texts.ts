@@ -1,9 +1,156 @@
 // All user-facing text of the web app, in Dutch (the language of the participants and
 // the client). Code and identifiers stay in English; keep new UI text in this file.
 
+import type { ApplianceCategory } from './api/types'
+
 export const texts = {
   appTitle: 'Smart Energie Stolp',
-  pageTitle: 'Beheer',
+
+  nav: {
+    label: 'Hoofdmenu',
+    community: 'Energiestolp',
+    participants: 'Deelnemers beheren',
+    participant: 'Deelnemer',
+    demoNote: 'Demo zonder inloggen',
+  },
+
+  communityPage: {
+    title: 'Overzicht Energiestolp',
+    intro: 'Meterdata importeren en de gelijktijdigheid van de hele gemeenschap bekijken.',
+  },
+
+  categories: {
+    transport: 'Elektrische auto',
+    heat_pump: 'Warmtepomp',
+    air_conditioning: 'Airco',
+    washing_machine: 'Wasmachine',
+    dishwasher: 'Vaatwasser',
+    tumble_dryer: 'Wasdroger',
+    water_heater: 'Elektrische boiler',
+    other: 'Overig',
+  } satisfies Record<ApplianceCategory, string>,
+
+  participantsPage: {
+    title: 'Deelnemers beheren',
+    intro: 'Alle deelnemers in één overzicht. Klik op een deelnemer om meters en apparaten aan te passen.',
+    periodNote: (from: string, to: string) => `Cijfers over ${from} t/m ${to}.`,
+    empty: 'Nog geen deelnemers.',
+    newName: 'Naam nieuwe deelnemer',
+    add: 'Toevoegen',
+    count: (n: number) => (n === 1 ? '1 deelnemer' : `${n} deelnemers`),
+    columns: {
+      name: 'Deelnemer',
+      meters: 'Meters',
+      appliances: 'Flexibele apparaten',
+      consumption: 'Afname (kWh)',
+      feedIn: 'Teruglevering (kWh)',
+      shared: 'Uit de Stolp',
+      advice: 'Adviezen opgevolgd',
+    },
+    none: '–',
+    backToList: '← Alle deelnemers',
+    notFound: 'Deze deelnemer bestaat niet (meer).',
+    name: 'Naam',
+    save: 'Opslaan',
+    saved: 'Opgeslagen.',
+    remove: 'Verwijderen',
+    confirmDelete: (name: string) =>
+      `Deelnemer "${name}" verwijderen? Accounts, apparaten, voorspellingen en adviezen van deze deelnemer verdwijnen ook. De meters en metingen blijven, maar zijn dan niet meer gekoppeld.`,
+    viewAsParticipant: 'Bekijk het scherm van deze deelnemer',
+    metersTitle: 'Meters',
+    noMeters: 'Nog geen meters gekoppeld.',
+    unlink: 'ontkoppelen',
+    linkMeter: 'Meter koppelen',
+    chooseMeter: 'Kies een ongekoppelde meter',
+    noUnlinkedMeters: 'Er zijn geen ongekoppelde meters. Nieuwe meters verschijnen na een import.',
+    link: 'Koppelen',
+    appliancesTitle: 'Flexibele apparaten',
+    appliancesIntro:
+      'Een deelnemer kan meerdere apparaten van dezelfde soort hebben; geef ze dan elk een eigen naam. Past een apparaat bij geen enkele soort, kies dan Overig en zeg in de naam wat het is. De comfortgrenzen bepalen binnen welk tijdvak een advies mag vallen; een tijdvak mag over middernacht lopen.',
+    noAppliances: 'Nog geen apparaten.',
+    applianceColumns: {
+      name: 'Naam',
+      category: 'Soort',
+      power: 'Vermogen (kW)',
+      earliest: 'Vroegste start',
+      latest: 'Uiterlijk klaar',
+      minRun: 'Looptijd (min)',
+    },
+    addAppliance: 'Apparaat toevoegen',
+    chooseCategory: 'Kies een soort',
+    namePlaceholder: 'Bijv. zwembadpomp',
+    nameRequired: 'Geef het apparaat een naam.',
+  },
+
+  participantPage: {
+    demoLabel: 'Demo',
+    demoChoose: 'Bekijk het scherm van',
+    demoDay: 'zoals het eruitziet op',
+    demoTime: (time: string) => `na ${time}`,
+    noParticipants: 'Nog geen deelnemers. Voeg ze toe bij Deelnemers beheren.',
+    greeting: (name: string) => `Hallo ${name}`,
+    intro: (today: string, time: string) => `Het is ${today}, na ${time}.`,
+
+    tomorrowTitle: (day: string) => `Je advies voor morgen, ${day}`,
+    madeAt: (day: string, time: string) =>
+      `Gemaakt op ${day} om ${time}. Elke dag om ${time} maken we een nieuwe voorspelling voor de volgende dag, zodra de stroomprijzen voor die dag bekend zijn.`,
+    notYet: (time: string) => `Er is nog geen voorspelling voor morgen. Die komt elke dag om ${time}.`,
+    noAdvice: 'Voor morgen hebben we geen advies. Er is naar verwachting weinig zonnestroom over, dus je hoeft niets te verschuiven.',
+    action: {
+      transport: 'Laad je elektrische auto',
+      heat_pump: 'Laat je warmtepomp extra verwarmen',
+      air_conditioning: 'Laat je airco koelen',
+      washing_machine: 'Zet de wasmachine aan',
+      dishwasher: 'Zet de vaatwasser aan',
+      tumble_dryer: 'Gebruik de wasdroger',
+      water_heater: 'Laat de boiler opwarmen',
+      other: 'Zet dit apparaat aan',
+    } satisfies Record<ApplianceCategory, string>,
+    adviceWhy: 'Je gebruikt dan zonnestroom van je buren in plaats van stroom van het net.',
+    adviceSaving: (euro: string) => `Dat scheelt je ongeveer ${euro}.`,
+
+    sunTitle: 'Wanneer is er morgen zonnestroom over?',
+    sunWindow: (from: string, to: string) => `Naar verwachting is er morgen zonnestroom over in de Stolp tussen ${from} en ${to}.`,
+    noSun: 'Morgen is er naar verwachting nauwelijks zonnestroom over in de Stolp.',
+    sunIntro: 'Hoe hoger de staaf, hoe meer zonnestroom er naar verwachting over is. Dat is het beste moment voor apparaten die kunnen wachten. We tellen hiervoor de voorspellingen van alle deelnemers bij elkaar op.',
+    sunChartLabel: 'Staafdiagram: verwachte zonnestroom die morgen per uur over is in de Stolp',
+    surplus: 'Verwachte zonnestroom over',
+
+    priceTitle: 'Wat stroom van het net morgen kost',
+    priceIntro: 'De prijzen voor morgen zijn sinds vandaag bekend. Dit is wat je per kWh zou betalen met een gewoon dynamisch contract, inclusief belastingen.',
+    cheapest: (from: string, to: string) => `Morgen is stroom van het net het goedkoopst tussen ${from} en ${to}.`,
+    noPrices: 'De stroomprijzen voor morgen zijn nog niet bekend.',
+    ownUse: (kwh: string, from: string, to: string) =>
+      `We verwachten dat je morgen ongeveer ${kwh} stroom van het net gebruikt, het meest tussen ${from} en ${to}.`,
+    chartLabel: 'Staafdiagram: stroomprijs van het net per uur voor morgen, in cent per kWh',
+    price: 'Prijs per uur',
+    adviceWindow: 'Jouw advies',
+    cents: (value: string) => `${value} ct per kWh`,
+
+    savingsTitle: 'Wat het je tot nu toe oplevert',
+    savingsPeriod: (from: string, to: string) => `Van ${from} tot en met vandaag, ${to}`,
+    saved: 'bespaard',
+    savedNothing: 'In deze periode heb je nog geen zonnestroom uit de Stolp gebruikt.',
+    savingsText: (kwh: string, dynamic: string, stolp: string) =>
+      `Je gebruikte ${kwh} zonnestroom van je buren. Met een gewoon dynamisch contract had die stroom ${dynamic} gekost, met je Energie Stolp-contract ${stolp}.`,
+    followedText: (followed: number, total: number, kwh: string) =>
+      `Je volgde ${followed} van de ${total} adviezen op. Daardoor werd ongeveer ${kwh} extra zonnestroom in de buurt gebruikt.`,
+    noAdviceInPeriod: 'In deze periode waren er geen adviezen voor jou.',
+
+    communityTitle: 'Samen in de Energie Stolp',
+    communitySaved: 'samen bespaard',
+    communityText: (share: string) =>
+      `Alle deelnemers samen. Van de zonnestroom die in de Stolp werd opgewekt, werd ${share} ook in de buurt gebruikt.`,
+
+    howTitle: 'Hoe rekenen we dit uit?',
+    howText: (surcharge: string, stolp: string) =>
+      `We vergelijken met een gewoon dynamisch contract: daar betaal je de uurprijs van de stroommarkt plus ongeveer ${surcharge} per kWh aan belastingen en opslag. Zonnestroom die je binnen de Stolp van je buren gebruikt, kost met het Energie Stolp-contract ${stolp} per kWh. De bedragen zijn een indicatie.`,
+    missingPrices: 'Voor een deel van de periode zijn nog geen prijzen bekend; die kwartieren tellen niet mee.',
+  },
+
+  common: {
+    loading: 'Laden…',
+  },
 
   import: {
     title: 'Meterdata importeren',
@@ -31,6 +178,7 @@ export const texts = {
     sharedLabel: 'Lokaal gedeeld',
     toGridLabel: 'Teruggeleverd',
     fromGridLabel: 'Afgenomen',
+    savingLabel: 'Bespaard t.o.v. dynamisch contract',
     chartTitle: 'Gelijktijdigheid per dag',
     chartLabel: (from: string, to: string) => `Staafdiagram van de gelijktijdigheid per dag, ${from} tot en met ${to}`,
     noFeedIn: 'geen teruglevering',
@@ -42,6 +190,33 @@ export const texts = {
       toGrid: 'Teruggeleverd (kWh)',
       fromGrid: 'Afgenomen (kWh)',
     },
+  },
+
+  communityForecast: {
+    title: 'Voorspelling voor de hele Stolp',
+    intro: (time: string) =>
+      `De som van de verwachte waarden (P50) van alle deelnemers. Elke dag om ${time} maakt de forecast pipeline de voorspelling voor de volgende dag. Voor een dag met metingen staat de werkelijkheid ernaast.`,
+    chooseLabel: 'Welke voorspelling',
+    latest: 'Komende voorspelling',
+    latestDay: (day: string) => `Komende voorspelling (${day})`,
+    otherDay: 'Andere datum',
+    none: 'Er zijn nog geen voorspellingen.',
+    empty: 'Voor deze dag is er geen voorspelling, of er zijn minder dan 3 deelnemers met een voorspelling.',
+    expectedToGrid: 'Verwachte teruglevering',
+    expectedFromGrid: 'Verwachte afname',
+    expectedSurplus: 'Verwacht overschot',
+    expectedSimultaneity: 'Verwachte gelijktijdigheid',
+    actual: (value: string) => `werkelijk ${value}`,
+    chartTitle: (day: string) => `Per uur, ${day}`,
+    chartLabel: (day: string) => `Lijndiagram van de verwachte en werkelijke teruglevering en afname van de hele Stolp per uur op ${day}`,
+    series: {
+      expectedToGrid: 'Teruglevering verwacht',
+      actualToGrid: 'Teruglevering werkelijk',
+      expectedFromGrid: 'Afname verwacht',
+      actualFromGrid: 'Afname werkelijk',
+    },
+    showTable: 'Toon als tabel',
+    hour: 'Uur',
   },
 
   history: {

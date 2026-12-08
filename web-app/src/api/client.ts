@@ -6,7 +6,23 @@
 // once. The Authentication component replaces this with a real login later.
 
 import { texts } from '../texts'
-import type { ImportRecord, SimultaneityResponse, UploadAccepted } from './types'
+import type {
+  Advice,
+  Appliance,
+  ApplianceUpdate,
+  CommunityForecastBucket,
+  LatestForecastDay,
+  Forecast,
+  ImportRecord,
+  Meter,
+  NewAppliance,
+  EnergyPrice,
+  Participant,
+  ParticipantReading,
+  SavingsResponse,
+  SimultaneityResponse,
+  UploadAccepted,
+} from './types'
 
 const BASE = '/v1'
 
@@ -92,12 +108,32 @@ async function errorMessage(response: Response): Promise<string> {
   return texts.errors.generic(response.status)
 }
 
-// ---------- Endpoints used by the admin page ----------
+// ---------- Endpoints used by the pages ----------
+
+type Bucket = 'quarter' | 'hour' | 'day' | 'month'
+
+function json(method: string, body: unknown): RequestInit {
+  return { method, headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) }
+}
+
+function period(start: Date, end: Date, extra: Record<string, string> = {}): string {
+  return new URLSearchParams({ start: start.toISOString(), end: end.toISOString(), ...extra }).toString()
+}
 
 export const api = {
-  simultaneity(start: Date, end: Date, bucket: 'quarter' | 'hour' | 'day' | 'month' = 'day') {
-    const query = new URLSearchParams({ start: start.toISOString(), end: end.toISOString(), bucket })
-    return request<SimultaneityResponse>(`/simultaneity?${query}`)
+  // Community
+  simultaneity(start: Date, end: Date, bucket: Bucket = 'day') {
+    return request<SimultaneityResponse>(`/simultaneity?${period(start, end, { bucket })}`)
+  },
+
+  prices(start: Date, end: Date) {
+    return request<EnergyPrice[]>(`/prices?${period(start, end)}`)
+  },
+
+  /** Price indication; with participantId also for that participant. */
+  savings(start: Date, end: Date, participantId?: string) {
+    const extra: Record<string, string> = participantId ? { participant_id: participantId } : {}
+    return request<SavingsResponse>(`/savings?${period(start, end, extra)}`)
   },
 
   imports(limit = 10) {
@@ -112,5 +148,77 @@ export const api = {
     const form = new FormData()
     form.append('file', file)
     return request<UploadAccepted>('/uploads', { method: 'POST', body: form })
+  },
+
+  // Participants and meters
+  participants() {
+    return request<Participant[]>('/participants')
+  },
+
+  createParticipant(name: string) {
+    return request<Participant>('/participants', json('POST', { name }))
+  },
+
+  renameParticipant(id: string, name: string) {
+    return request<Participant>(`/participants/${id}`, json('PATCH', { name }))
+  },
+
+  deleteParticipant(id: string) {
+    return request<void>(`/participants/${id}`, { method: 'DELETE' })
+  },
+
+  meters(unlinkedOnly = false) {
+    return request<Meter[]>(`/meters${unlinkedOnly ? '?unlinked=true' : ''}`)
+  },
+
+  linkMeter(meterReference: string, participantId: string | null) {
+    return request<Meter>(`/meters/${encodeURIComponent(meterReference)}/participant`,
+      json('PUT', { participant_id: participantId }))
+  },
+
+  // Appliances and comfort limits
+  appliances(participantId?: string) {
+    return request<Appliance[]>(`/appliances${participantId ? `?participant_id=${participantId}` : ''}`)
+  },
+
+  createAppliance(appliance: NewAppliance) {
+    return request<Appliance>('/appliances', json('POST', appliance))
+  },
+
+  updateAppliance(id: string, changes: ApplianceUpdate) {
+    return request<Appliance>(`/appliances/${id}`, json('PATCH', changes))
+  },
+
+  deleteAppliance(id: string) {
+    return request<void>(`/appliances/${id}`, { method: 'DELETE' })
+  },
+
+  // Data of one participant
+  /** Readings of one participant, or of all participants (administrator) without participantId. */
+  readings(participantId: string | undefined, start: Date, end: Date, bucket: Bucket = 'quarter') {
+    const extra: Record<string, string> = { bucket, ...(participantId ? { participant_id: participantId } : {}) }
+    return request<ParticipantReading[]>(`/readings?${period(start, end, extra)}`)
+  },
+
+  /** Day of the most recent forecast: "the coming forecast". */
+  latestForecastDay() {
+    return request<LatestForecastDay>('/forecasts/latest-day')
+  },
+
+  /** Expected solar surplus of the whole community (totals only, also for participants). */
+  communityForecast(start: Date, end: Date, bucket: Bucket = 'hour') {
+    return request<CommunityForecastBucket[]>(`/forecasts/community?${period(start, end, { bucket })}`)
+  },
+
+  forecasts(participantId: string, start: Date, end: Date) {
+    return request<Forecast[]>(`/forecasts?${period(start, end, { participant_id: participantId })}`)
+  },
+
+  /** Advice of one participant, or of all participants (administrator) without participantId. */
+  advice(participantId: string | undefined, startDate: string, endDate: string) {
+    const query = new URLSearchParams({
+      start_date: startDate, end_date: endDate, ...(participantId ? { participant_id: participantId } : {}),
+    })
+    return request<Advice[]>(`/advice?${query}`)
   },
 }

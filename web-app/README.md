@@ -1,29 +1,36 @@
 # Web app
 
-Container **Web app** (C4 view 3.1): single-page application in React and TypeScript. It only talks to the Frontend API.
+Container **Web app** (C4 view 3.1): single-page application in React and TypeScript. It only talks to the Frontend API; all data is read and written through it.
 
-## Current state: demo admin page
+## Current state: demo with three pages
 
-For now this is one admin page without a login form, roles or router:
+There is no login form and there are no roles yet. The API client logs in silently with a demo administrator account from `.env.local` and keeps the token in memory. Never use this outside local development: the password ends up in the JavaScript bundle.
 
-- **Import meter data:** upload a CSV export, follow the import until it is done (`POST /v1/uploads`, `GET /v1/uploads/{id}`).
-- **Simultaneity:** for a period of days, the simultaneity over the whole period, shared energy, feed-in and consumption, and a bar per day (`GET /v1/simultaneity?bucket=day`). The headline figure is the API's total (sum of shared energy / sum of feed-in), never an average of daily percentages. "Toon als tabel" shows the same numbers as a table.
-- **Latest imports** (`GET /v1/uploads`).
+| Route | Page | Frontend API |
+| --- | --- | --- |
+| `/stolp` | **Overview Energie Stolp**: upload a CSV and follow the import, simultaneity of the community over a period (total, shared, feed-in, consumption, bar per day, table view), the forecast of the whole Stolp for the coming day or any other day (expected feed-in, consumption, surplus and simultaneity per hour, next to the measured values when the day has readings), latest imports | `POST /uploads`, `GET /uploads`, `GET /simultaneity`, `GET /forecasts/latest-day`, `GET /forecasts/community` |
+| `/deelnemers` | **Manage participants**: one table with all participants and their key figures over the period of the latest import (meters, appliances, consumption, feed-in, share from the Stolp, advice followed); add a participant | `/participants`, `/appliances`, `/meters`, `/readings`, `/advice` |
+| `/deelnemers/:id` | **One participant**: rename or delete, link and unlink meters, flexible appliances as an editable table: each with its own name, several of one kind allowed, kind "Overig" for custom appliances | same |
+| `/deelnemer/:id?` | **Participant screen**: what one participant sees after the daily forecast run (16:00), in plain language: the advice for **tomorrow** with times and the euros it saves, when the forecast was made, tomorrow's grid prices per hour, the expected solar surplus of the whole Stolp tomorrow (sum of all participants' forecasts), their expected use tomorrow, and what the Stolp contract saved them up to today compared with a normal dynamic contract (and what the whole Stolp saved). A demo bar above it chooses the participant and which day counts as today | `/advice`, `/prices`, `/forecasts`, `/forecasts/community`, `/savings`, `/simultaneity` |
 
-After a successful import the period jumps to the period of that import. On start the page shows the period of the most recent import.
+Notes:
 
-There is no login form yet. The API client logs in silently with a demo administrator account from `.env.local` and keeps the token in memory. Never use this outside local development: the password ends up in the JavaScript bundle.
+- The headline simultaneity is the API's total (sum of shared energy / sum of feed-in), never an average of daily percentages.
+- After an import the overview jumps to the period of that import; on start every page uses the period of the most recent import.
+- The participant screen avoids technical terms (no P10/P90, no kWh per quarter). It only shows what is known at 16:00: tomorrow's prices and forecast, not tomorrow's measurements. The run time is `FORECAST_TIME` in `src/features/participant-view/summary.ts`. The demo bar is outside the screen; later the participant logs in and the bar disappears. Giving feedback on advice is only allowed for the participant role, so the screen shows the reaction but cannot change it yet.
+- The style is deliberately plain: sections separated by rules, square corners, compact tables, one brand color (dark green).
 
 ## Structure
 
-| Folder | C4 component | Now |
+| Folder | C4 component | Content |
 | --- | --- | --- |
-| `src/app/` | User interface | `App.tsx` (the admin page), `app.css` (design tokens, light and dark) |
-| `src/api/` | API client | `client.ts` (fetch wrapper, silent demo login), `types.ts` |
+| `src/app/` | User interface | `App.tsx` (router, layout, navigation), `pages/` (one file per page), `app.css` (design tokens, light and dark) |
+| `src/api/` | API client | `client.ts` (fetch wrapper, silent demo login, one function per endpoint), `types.ts` |
 | `src/features/data-import/` | Data import | `UploadPanel.tsx`, `ImportHistory.tsx` |
-| `src/features/data-view/` | Data view | `SimultaneityDashboard.tsx`, `SimultaneityChart.tsx` (Recharts) |
+| `src/features/data-view/` | Data view | simultaneity dashboard and chart (Recharts) |
+| `src/features/participant-view/` | Data view (participant) | `AdviceSection.tsx`, `SunChart.tsx`, `SavingsSection.tsx`, `summary.ts` (plain-language calculations) |
+| `src/features/participants/` | (new: participant management) | `ParticipantTable.tsx`, `ParticipantDetail.tsx`, `ApplianceEditor.tsx` |
 | `src/auth/` | Authentication | later: login form, refresh token, route guards |
-| `src/features/settings/` | Settings | later |
 
 All Dutch UI text is in `src/texts.ts`; code stays in English. Formatting and period helpers (Dutch local days ↔ UTC) are in `src/format.ts`.
 
@@ -36,17 +43,19 @@ The Frontend API, Backend API, Data processing service and database start with t
    cd services/frontend-api
    python -m frontend_api.create_user admin@example.org      # asks for a password (at least 12 characters)
    ```
-2. Fill in the account:
+2. Fill in the account and start the web app, then open `http://localhost:5173`:
    ```bash
    cd web-app
-   cp .env.example .env.local      # then fill in VITE_DEMO_PASSWORD
-   ```
-3. Start the web app and open `http://localhost:5173`:
-   ```bash
-   npm install      # only the first time (post-create.sh normally does this)
+   cp .env.example .env.local      # fill in VITE_DEMO_PASSWORD
+   npm install                     # only the first time
    npm run dev
    ```
-4. Upload `database/seed/meter_data_4_weeks.csv`. Expected: 52,328 rows, 21 new meters, simultaneity 31.2 % over 16 March to 12 April 2026.
+3. On **Energiestolp**, upload `database/seed/meter_data_4_weeks.csv`. Expected: 52,328 rows, 21 new meters, simultaneity 31.2 % over 16 March to 12 April 2026.
+4. Fill the participant pages with demo data (participants, appliances, forecasts, advice; see `database/seed/README.md`):
+   ```bash
+   SES_USER_PASSWORD='<admin password>' python database/seed/seed_demo.py admin@example.org
+   ```
+5. **Deelnemers beheren** now lists 20 participants; **Deelnemer** opens on a participant with advice and shows the savings.
 
 Vite forwards `/v1` to `http://frontend-api:8002`. Outside the dev container: `FRONTEND_API_URL=http://localhost:8002 npm run dev`.
 
@@ -60,4 +69,4 @@ npm run build     # type check and production build in dist/
 
 ## Later
 
-A `Dockerfile` (static build behind nginx), the login form with refresh token, route guards per role, and the participant views.
+A `Dockerfile` (static build behind nginx), the login form with refresh token, route guards per role (the participant view only for the own participant, with feedback buttons), and splitting the bundle (Recharts makes it larger than 500 kB).

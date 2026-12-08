@@ -12,7 +12,8 @@ from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import JSONResponse
 
 from . import config
-from .endpoints import advice, appliances, auth, energy, participants, settings, uploads, users
+from .endpoints import (advice, appliances, auth, energy, participants, savings, settings,
+                        uploads, users)
 from .query_executor import pool
 
 
@@ -45,7 +46,7 @@ if config.CORS_ORIGINS:
         allow_headers=["Authorization", "Content-Type"],
     )
 
-for router in (auth, energy, advice, appliances, participants, uploads, settings, users):
+for router in (auth, energy, savings, advice, appliances, participants, uploads, settings, users):
     app.include_router(router.router, prefix="/v1")
 
 

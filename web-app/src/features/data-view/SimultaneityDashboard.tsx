@@ -3,15 +3,15 @@
 
 import { useEffect, useState } from 'react'
 import { api } from '../../api/client'
-import type { SimultaneityResponse } from '../../api/types'
-import { formatDay, formatKwh, formatPercent, isValidPeriod, periodRange, type Period } from '../../format'
+import type { SavingsResponse, SimultaneityResponse } from '../../api/types'
+import { formatDay, formatEuro, formatKwh, formatPercent, isValidPeriod, periodRange, type Period } from '../../format'
 import { texts } from '../../texts'
 import { SimultaneityChart } from './SimultaneityChart'
 
 type State =
   | { kind: 'loading' }
   | { kind: 'error'; message: string }
-  | { kind: 'ready'; data: SimultaneityResponse }
+  | { kind: 'ready'; data: SimultaneityResponse; savings: SavingsResponse }
 
 interface Props {
   period: Period
@@ -28,8 +28,8 @@ export function SimultaneityDashboard({ period, onPeriodChange, refreshKey }: Pr
     let cancelled = false
     setState({ kind: 'loading' })
     const { start, end } = periodRange(period)
-    api.simultaneity(start, end, 'day').then(
-      (data) => !cancelled && setState({ kind: 'ready', data }),
+    Promise.all([api.simultaneity(start, end, 'day'), api.savings(start, end)]).then(
+      ([data, savings]) => !cancelled && setState({ kind: 'ready', data, savings }),
       (error: Error) => !cancelled && setState({ kind: 'error', message: error.message }),
     )
     return () => {
@@ -38,7 +38,7 @@ export function SimultaneityDashboard({ period, onPeriodChange, refreshKey }: Pr
   }, [period, valid, refreshKey])
 
   return (
-    <section className="card" aria-labelledby="dashboard-title">
+    <section aria-labelledby="dashboard-title">
       <div className="card-header">
         <div>
           <h2 id="dashboard-title">{texts.dashboard.title}</h2>
@@ -73,13 +73,13 @@ export function SimultaneityDashboard({ period, onPeriodChange, refreshKey }: Pr
       ) : state.data.rows.length === 0 ? (
         <p className="muted">{texts.dashboard.empty}</p>
       ) : (
-        <Results data={state.data} period={period} />
+        <Results data={state.data} savings={state.savings} period={period} />
       )}
     </section>
   )
 }
 
-function Results({ data, period }: { data: SimultaneityResponse; period: Period }) {
+function Results({ data, savings, period }: { data: SimultaneityResponse; savings: SavingsResponse; period: Period }) {
   const { summary, rows } = data
   const columns = texts.dashboard.columns
   const label = texts.dashboard.chartLabel(
@@ -95,6 +95,7 @@ function Results({ data, period }: { data: SimultaneityResponse; period: Period 
         <Tile label={texts.dashboard.sharedLabel} value={formatKwh(summary.shared_kwh)} />
         <Tile label={texts.dashboard.toGridLabel} value={formatKwh(summary.total_to_grid_kwh)} />
         <Tile label={texts.dashboard.fromGridLabel} value={formatKwh(summary.total_from_grid_kwh)} />
+        <Tile label={texts.dashboard.savingLabel} value={formatEuro(savings.community.saving_eur)} />
       </div>
 
       <figure className="chart" aria-label={label}>

@@ -42,3 +42,122 @@ export interface UploadAccepted {
   status: string
   file_name: string
 }
+
+export type ApplianceCategory =
+  | 'transport'
+  | 'heat_pump'
+  | 'air_conditioning'
+  | 'washing_machine'
+  | 'dishwasher'
+  | 'tumble_dryer'
+  | 'water_heater'
+  | 'other'
+
+export interface Participant {
+  id: string
+  name: string
+  meter_references: string[]
+}
+
+export interface Meter {
+  meter_reference: string
+  participant_id: string | null
+  last_reading_at: string | null
+}
+
+export interface Appliance {
+  id: string
+  participant_id: string
+  category: ApplianceCategory
+  name: string // what the participant calls it; unique per participant
+  power_kw: number
+  earliest_start: string // HH:MM:SS, local time
+  latest_end: string
+  min_run_minutes: number
+}
+
+export interface ComfortLimits {
+  power_kw: number
+  earliest_start: string
+  latest_end: string
+  min_run_minutes: number
+}
+
+export interface NewAppliance extends ComfortLimits {
+  participant_id: string
+  category: ApplianceCategory
+  name: string
+}
+
+/** Fields of an appliance that can change; only an administrator may change the name. */
+export type ApplianceUpdate = Partial<ComfortLimits> & { name?: string }
+
+export interface ParticipantReading {
+  participant_id: string
+  ts: string
+  to_grid_kwh: number
+  from_grid_kwh: number
+  shared_kwh: number | null
+  quarter_count: number
+}
+
+export interface Forecast {
+  participant_id: string
+  ts: string
+  run_date: string
+  to_grid_p10: number | null
+  to_grid_p50: number | null
+  to_grid_p90: number | null
+  from_grid_p10: number | null
+  from_grid_p50: number | null
+  from_grid_p90: number | null
+  model_version: string
+}
+
+export interface Advice {
+  id: string
+  participant_id: string
+  advice_date: string
+  rank: number
+  appliance_category: ApplianceCategory
+  appliance_id: string | null // null when the appliance was deleted
+  appliance_name: string | null
+  suggested_start: string
+  suggested_end: string
+  impact: 'high' | 'medium' | 'low'
+  expected_shared_kwh: number
+  feedback: 'accepted' | 'rejected' | null
+  measured_effect_kwh: number | null
+}
+
+export interface EnergyPrice {
+  ts: string
+  price_eur_per_kwh: number
+}
+
+export interface Savings {
+  shared_kwh: number
+  cost_dynamic_eur: number
+  cost_stolp_eur: number
+  saving_eur: number
+}
+
+export interface SavingsResponse {
+  tariffs: { stolp_eur_per_kwh: number; dynamic_surcharge_eur_per_kwh: number }
+  participant: Savings | null
+  community: Savings
+  quarters_without_price: number
+}
+
+export interface LatestForecastDay {
+  day: string | null // yyyy-mm-dd, local day of the most recent forecast
+}
+
+/** Expected values for the whole community: the sum of all participants' P50. */
+export interface CommunityForecastBucket {
+  ts: string
+  to_grid_kwh: number
+  from_grid_kwh: number
+  surplus_kwh: number
+  participant_count: number
+}

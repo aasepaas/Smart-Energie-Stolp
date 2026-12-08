@@ -55,12 +55,15 @@ All endpoints are under `/v1`. Interactive documentation: `/docs`. P = participa
 | GET | `/auth/me` | ✓ | ✓ | ✓ | ✓ | The logged in user |
 | GET | `/simultaneity?start&end&bucket` | ✓ | ✓ | ✓ | ✓ | Community simultaneity with totals for the period |
 | GET | `/prices?start&end` | ✓ | ✓ | ✓ | ✓ | Dynamic day-ahead prices |
+| GET | `/forecasts/latest-day` | own | | ✓ | ✓ | Local day of the most recent forecast ("the coming forecast") |
+| GET | `/forecasts/community?start&end&bucket` | ✓ | ✓ | ✓ | ✓ | Expected feed-in, consumption and solar surplus of the whole community: the sum of all participants' latest P50, only for quarters with at least 3 participants (database function `community_forecast()`, migration `0005`) |
+| GET | `/savings?start&end&participant_id` | own | community | ✓ | ✓ | Price indication: what shared energy saves compared with a normal dynamic contract, for a participant and for the community |
 | GET | `/readings?start&end&bucket&participant_id` | own | | ✓ | ✓ | Consumption, feed-in and share of shared energy per participant |
 | GET | `/forecasts?start&end&participant_id` | own | | ✓ | ✓ | Latest P10/P50/P90 forecast per quarter hour |
 | GET | `/advice?start_date&end_date&participant_id` | own | | ✓ | ✓ | Top 3 advice with feedback and measured effect |
 | PUT | `/advice/{id}/feedback` | own | | | | Accept or reject advice |
 | GET | `/appliances?participant_id` | own | | ✓ | ✓ | Appliances and comfort limits |
-| PATCH | `/appliances/{id}` | own | | ✓ | ✓ | Change comfort limits |
+| PATCH | `/appliances/{id}` | own | | ✓ | ✓ | Change comfort limits; renaming only by an administrator |
 | POST, DELETE | `/appliances`, `/appliances/{id}` | | | ✓ | ✓ | Add or remove an appliance |
 | GET | `/participants` | own | | ✓ | ✓ | Participants with their meters |
 | POST, PATCH, DELETE | `/participants`, `/participants/{id}` | | | ✓ | ✓ | Manage participants |
@@ -83,6 +86,10 @@ Rules for data requests:
 - `quarter_count` tells how many quarters with data are in a bucket; fewer than expected means gaps (missing quarters are never zero).
 - `shared_kwh` in `/readings` is the participant's share: participant from_grid / total from_grid × community shared_kwh per quarter, summed per bucket.
 - A participant who asks for another `participant_id` gets `403`; advice or appliances of someone else give `404`.
+
+Appliances: every appliance has a kind (`category`, used for the advice text; `other` for a custom appliance) and a `name`. A participant may have several appliances of one kind; the name must be unique per participant (`409` otherwise). Advice carries `appliance_id` and `appliance_name`, so it says which appliance it is about (both empty when that appliance was deleted).
+
+Price indication (`/savings`): per quarter with a known day-ahead price, shared energy would cost `price + surcharge` with a normal dynamic contract and costs the Stolp tariff with the Energie Stolp contract; `saving = dynamic - stolp`. For a participant the shared energy is their share per quarter (as in `/readings`). The tariffs are the settings `tariff_stolp_eur_per_kwh` (default 0.10) and `tariff_dynamic_surcharge_eur_per_kwh` (default 0.16, energy tax, VAT and supplier margin). Participants read them through the database function `tariff_settings()` (migration `0003`), because they may not read the settings table. Quarters without a price are left out and counted in `quarters_without_price`.
 
 Uploads: the file must end in `.csv`, be non-empty and at most 200 MB (`MAX_UPLOAD_BYTES`). The answer of the processing service is passed on: `202` with `import_id` (follow it with `GET /uploads/{import_id}`), `200` with the report for `validate_only=true`, `409` for a file that was imported before. If the processing service cannot be reached: `503` (`504` on a timeout, `502` on an error). Put a body size limit on the reverse proxy as well; the API only checks the size after receiving the file.
 

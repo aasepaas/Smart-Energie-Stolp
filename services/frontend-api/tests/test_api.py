@@ -19,6 +19,7 @@ import uuid
 import psycopg
 import pytest
 from fastapi.testclient import TestClient
+from psycopg.types.json import Jsonb
 
 from frontend_api import authentication, query_builder
 from frontend_api.authentication import Principal
@@ -70,18 +71,17 @@ def d():
         c.cursor().executemany("INSERT INTO energy_prices VALUES (%s, %s)",
                                [(T0, 0.21), (T1, -0.01)])
         for pid in (a, b):
-            c.execute(
-                "INSERT INTO advice (participant_id, advice_date, rank, appliance_category, "
-                "suggested_start, suggested_end, impact, expected_shared_kwh) "
-                "VALUES (%s, %s, 1, 'transport', %s, %s, 'high', 3.5) RETURNING id",
-                [pid, DAY, T0, T1],
-            )
-            data[f"advice_{'a' if pid == a else 'b'}"] = c.execute(
-                "SELECT id FROM advice WHERE participant_id = %s", [pid]).fetchone()[0]
-            data[f"appliance_{'a' if pid == a else 'b'}"] = c.execute(
-                "INSERT INTO participant_appliances (participant_id, category, power_kw, "
+            key = "a" if pid == a else "b"
+            data[f"appliance_{key}"] = c.execute(
+                "INSERT INTO participant_appliances (participant_id, category, name, power_kw, "
                 "earliest_start, latest_end, min_run_minutes) "
-                "VALUES (%s, 'heat_pump', 3, '22:00', '07:00', 60) RETURNING id", [pid],
+                "VALUES (%s, 'heat_pump', 'Warmtepomp', 3, '22:00', '07:00', 60) RETURNING id", [pid],
+            ).fetchone()[0]
+            data[f"advice_{key}"] = c.execute(
+                "INSERT INTO advice (participant_id, advice_date, rank, appliance_category, "
+                "appliance_id, suggested_start, suggested_end, impact, expected_shared_kwh) "
+                "VALUES (%s, %s, 1, 'heat_pump', %s, %s, %s, 'high', 3.5) RETURNING id",
+                [pid, DAY, data[f"appliance_{key}"], T0, T1],
             ).fetchone()[0]
         data["user_a"] = c.execute(
             "INSERT INTO users (email, password_hash, role, participant_id) "
@@ -259,9 +259,11 @@ def test_advice_and_feedback(d):
     c, h = d["client"], bearer(d["participant"])
     rows = c.get("/v1/advice", headers=h, params={"start_date": DAY, "end_date": DAY}).json()
     assert [r["id"] for r in rows] == [str(d["advice_a"])]
+    assert rows[0]["appliance_id"] == str(d["appliance_a"]) and rows[0]["appliance_name"] == "Warmtepomp"
 
     r = c.put(f"/v1/advice/{d['advice_a']}/feedback", headers=h, json={"feedback": "accepted"})
     assert r.status_code == 200 and r.json()["feedback"] == "accepted"
+    assert r.json()["appliance_name"] == "Warmtepomp"
 
     # someone else's advice does not exist for this participant
     r = c.put(f"/v1/advice/{d['advice_b']}/feedback", headers=h, json={"feedback": "rejected"})
@@ -284,16 +286,33 @@ def test_participant_changes_own_comfort_limits(d):
                    json={"participant_id": str(d["b"])}).status_code == 422  # no such field
     assert c.patch(f"/v1/appliances/{d['appliance_a']}", headers=h,
                    json={"min_run_minutes": None}).status_code == 422
+    # renaming is for administrators only
+    assert c.patch(f"/v1/appliances/{d['appliance_a']}", headers=h,
+                   json={"name": "Mijn warmtepomp"}).status_code == 403
 
 
 def test_admin_manages_appliances(d):
     c, h = d["client"], bearer(d["admin"])
-    body = {"participant_id": str(d["b"]), "category": "transport", "power_kw": "11",
+    body = {"participant_id": str(d["b"]), "category": "transport", "name": "Auto", "power_kw": "11",
             "earliest_start": "18:00", "latest_end": "07:00", "min_run_minutes": 120}
     r = c.post("/v1/appliances", headers=h, json=body)
-    assert r.status_code == 201
-    assert c.post("/v1/appliances", headers=h, json=body).status_code == 409
-    assert c.delete(f"/v1/appliances/{r.json()['id']}", headers=h).status_code == 204
+    assert r.status_code == 201 and r.json()["name"] == "Auto"
+    assert c.post("/v1/appliances", headers=h, json=body).status_code == 409  # same name
+    # a second appliance of the same kind, with another name
+    second = c.post("/v1/appliances", headers=h, json={**body, "name": " Tweede auto "})
+    assert second.status_code == 201 and second.json()["name"] == "Tweede auto"
+    # a custom appliance
+    pool = c.post("/v1/appliances", headers=h, json={**body, "category": "other", "name": "Zwembadpomp",
+                                                     "power_kw": "1.1"})
+    assert pool.status_code == 201 and pool.json()["category"] == "other"
+    assert c.post("/v1/appliances", headers=h, json={**body, "name": "  "}).status_code == 422
+    # rename, but not to a name the participant already has
+    renamed = c.patch(f"/v1/appliances/{second.json()['id']}", headers=h, json={"name": "Bestelbus"})
+    assert renamed.status_code == 200 and renamed.json()["name"] == "Bestelbus"
+    assert c.patch(f"/v1/appliances/{second.json()['id']}", headers=h,
+                   json={"name": "Auto"}).status_code == 409
+    for appliance in (r, second, pool):
+        assert c.delete(f"/v1/appliances/{appliance.json()['id']}", headers=h).status_code == 204
 
 
 # ---------- Participants and meters ----------
@@ -431,3 +450,81 @@ def test_create_user_command(d, monkeypatch, capsys):
 
     monkeypatch.setenv("SES_USER_PASSWORD", "short")
     assert main([f"cli2-{d['tag']}@example.org"]) == 1
+
+
+# ---------- Price indication ----------
+
+
+def test_savings_for_participant_and_community(d):
+    c = d["client"]
+    period = {"start": START, "end": END}
+    # tariffs 0.10 (Stolp) and 0.16 (surcharge), prices 0.21 at T0 and -0.01 at T1
+    r = c.get("/v1/savings", headers=bearer(d["participant"]), params=period).json()
+    assert r["tariffs"] == {"stolp_eur_per_kwh": 0.10, "dynamic_surcharge_eur_per_kwh": 0.16}
+    # A uses 0.5 kWh shared at T1: dynamic 0.5 × 0.15, Stolp 0.5 × 0.10
+    assert r["participant"]["shared_kwh"] == 0.5
+    assert r["participant"]["saving_eur"] == pytest.approx(0.025, abs=0.006)
+    # community: 1 kWh at T0 (0.37) and 1 kWh at T1 (0.15), Stolp 2 × 0.10
+    assert r["community"] == {"shared_kwh": 2.0, "cost_dynamic_eur": 0.52,
+                              "cost_stolp_eur": 0.2, "saving_eur": 0.32}
+
+    assert c.get("/v1/savings", headers=bearer(d["participant"]),
+                 params={**period, "participant_id": str(d["b"])}).status_code == 403
+    assert c.get("/v1/savings", headers=bearer(d["viewer"]), params=period).json()["participant"] is None
+    admin = c.get("/v1/savings", headers=bearer(d["admin"]),
+                  params={**period, "participant_id": str(d["b"])}).json()
+    assert admin["participant"]["shared_kwh"] == 1.5
+
+
+def test_tariffs_come_from_settings(d):
+    c, key = d["client"], "tariff_stolp_eur_per_kwh"
+    with psycopg.connect(ADMIN_URL, autocommit=True) as conn:
+        before = conn.execute("SELECT value FROM settings WHERE key = %s", [key]).fetchone()
+    try:
+        assert c.put(f"/v1/settings/{key}", headers=bearer(d["admin"]), json={"value": 0.05}).status_code == 200
+        # a participant cannot read settings, but gets the tariff through tariff_settings()
+        r = c.get("/v1/savings", headers=bearer(d["participant"]), params={"start": START, "end": END})
+        assert r.json()["tariffs"]["stolp_eur_per_kwh"] == 0.05
+        assert c.get("/v1/settings", headers=bearer(d["participant"])).status_code == 403
+    finally:
+        with psycopg.connect(ADMIN_URL, autocommit=True) as conn:
+            if before is None:
+                conn.execute("DELETE FROM settings WHERE key = %s", [key])
+            else:
+                conn.execute("UPDATE settings SET value = %s WHERE key = %s",
+                             [Jsonb(before[0]), key])
+
+
+# ---------- Community forecast ----------
+
+
+def test_community_forecast_only_shows_totals_of_three_or_more(d):
+    c, period = d["client"], {"start": START, "end": END, "bucket": "quarter"}
+    # only participants A and B have a forecast: too few to show a total
+    assert c.get("/v1/forecasts/community", headers=bearer(d["participant"]), params=period).json() == []
+
+    third = uuid.uuid4()
+    with psycopg.connect(ADMIN_URL, autocommit=True) as conn:
+        conn.execute("INSERT INTO participants (id, name) VALUES (%s, %s)", [third, f"test-fapi-{d['tag']}-c3"])
+        conn.execute(
+            "INSERT INTO forecasts (participant_id, ts, run_date, to_grid_p50, from_grid_p50, model_version) "
+            "VALUES (%s, %s, '2098-05-31', 4, 0.5, 'new')", [third, T0])
+    # a participant sees the total, although they may not read the forecasts of others
+    rows = c.get("/v1/forecasts/community", headers=bearer(d["participant"]), params=period).json()
+    # latest runs at T0: A from 1 (not the old 9), B from 2, C to 4 and from 0.5
+    assert rows == [{"ts": "2098-06-01T12:00:00Z", "to_grid_kwh": 4.0, "from_grid_kwh": 3.5,
+                     "surplus_kwh": 0.5, "participant_count": 3}]
+    assert c.get("/v1/forecasts", headers=bearer(d["participant"]),
+                 params={"start": START, "end": END, "participant_id": str(third)}).status_code == 403
+    # hour buckets sum the quarters
+    hourly = c.get("/v1/forecasts/community", headers=bearer(d["viewer"]),
+                   params={**period, "bucket": "hour"}).json()
+    assert [r["ts"] for r in hourly] == ["2098-06-01T12:00:00Z"]
+
+
+def test_latest_forecast_day(d):
+    c = d["client"]
+    # the fixture forecasts are on 1 June 2098 (12:00 UTC is still 1 June in Amsterdam)
+    assert c.get("/v1/forecasts/latest-day", headers=bearer(d["admin"])).json()["day"] >= DAY
+    assert c.get("/v1/forecasts/latest-day", headers=bearer(d["participant"])).json() == {"day": DAY}
+    assert c.get("/v1/forecasts/latest-day", headers=bearer(d["viewer"])).status_code == 403

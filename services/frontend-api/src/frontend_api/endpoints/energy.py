@@ -8,8 +8,8 @@ from pydantic import AwareDatetime
 from .. import query_builder
 from ..authentication import EVERYONE, OWN_DATA, Principal, allow, participant_scope
 from ..query_executor import Session, get_session
-from ..schemas import (Bucket, EnergyPrice, Forecast, ParticipantReading, SimultaneityResponse,
-                       SimultaneityTotals)
+from ..schemas import (Bucket, CommunityForecastBucket, EnergyPrice, Forecast, LatestForecastDay,
+                       ParticipantReading, SimultaneityResponse, SimultaneityTotals)
 from . import check_period
 
 router = APIRouter(tags=["energy data"])
@@ -50,6 +50,23 @@ def simultaneity(start: AwareDatetime, end: AwareDatetime, bucket: Bucket = "qua
         quarter_count=sum(r["quarter_count"] for r in rows),
     )
     return {"summary": summary, "rows": rows}
+
+
+@router.get("/forecasts/latest-day", response_model=LatestForecastDay)
+def latest_forecast_day(user: Principal = allow(*OWN_DATA),
+                        db: Session = Depends(get_session, scope="function")):
+    """The day of the most recent forecast ("the coming forecast"), in Dutch local time."""
+    return {"day": query_builder.latest_forecast_day(db)}
+
+
+@router.get("/forecasts/community", response_model=list[CommunityForecastBucket])
+def community_forecast(start: AwareDatetime, end: AwareDatetime, bucket: Bucket = "hour",
+                       user: Principal = allow(*EVERYONE),
+                       db: Session = Depends(get_session, scope="function")):
+    """Expected solar surplus of the whole community in [start, end): the sum of the most
+    recent P50 forecast of all participants. Only totals of at least 3 participants."""
+    check_period(start, end)
+    return query_builder.community_forecast(db, start, end, bucket)
 
 
 @router.get("/forecasts", response_model=list[Forecast])

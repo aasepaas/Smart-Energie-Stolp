@@ -7,7 +7,7 @@ import { texts } from '../../texts'
 export function ImportHistory({ imports }: { imports: ImportRecord[] }) {
   const columns = texts.history.columns
   return (
-    <section className="card" aria-labelledby="history-title">
+    <section aria-labelledby="history-title">
       <h2 id="history-title">{texts.history.title}</h2>
       {imports.length === 0 ? (
         <p className="muted">{texts.history.empty}</p>

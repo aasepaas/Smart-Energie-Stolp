@@ -121,16 +121,16 @@ def replace_advice(body: AdviceDay, cur=Depends(get_cursor, scope="function")):
     participant.
     """
     cur.executemany(
-        "INSERT INTO advice (participant_id, advice_date, rank, appliance_category, "
+        "INSERT INTO advice (participant_id, advice_date, rank, appliance_category, appliance_id, "
         "suggested_start, suggested_end, impact, expected_shared_kwh, acceptance_probability) "
-        "VALUES (%s, %s, %s, %s, %s, %s, %s, %s, %s) "
+        "VALUES (%s, %s, %s, %s, %s, %s, %s, %s, %s, %s) "
         "ON CONFLICT (participant_id, advice_date, rank) DO UPDATE SET "
-        "appliance_category = EXCLUDED.appliance_category, "
+        "appliance_category = EXCLUDED.appliance_category, appliance_id = EXCLUDED.appliance_id, "
         "suggested_start = EXCLUDED.suggested_start, suggested_end = EXCLUDED.suggested_end, "
         "impact = EXCLUDED.impact, expected_shared_kwh = EXCLUDED.expected_shared_kwh, "
         "acceptance_probability = EXCLUDED.acceptance_probability",
-        [(i.participant_id, body.advice_date, i.rank, i.appliance_category, i.suggested_start,
-          i.suggested_end, i.impact, i.expected_shared_kwh, i.acceptance_probability)
+        [(i.participant_id, body.advice_date, i.rank, i.appliance_category, i.appliance_id,
+          i.suggested_start, i.suggested_end, i.impact, i.expected_shared_kwh, i.acceptance_probability)
          for i in body.items],
     )
     ranks = defaultdict(list)

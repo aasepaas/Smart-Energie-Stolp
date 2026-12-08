@@ -26,6 +26,11 @@ Enum appliance_category {
   transport
   heat_pump
   air_conditioning
+  washing_machine
+  dishwasher
+  tumble_dryer
+  water_heater [note: 'Electric boiler']
+  other [note: 'Custom appliance; the name says what it is']
 }
 
 Enum impact_class {
@@ -68,13 +73,14 @@ Table participant_appliances {
   id uuid [pk, default: `gen_random_uuid()`]
   participant_id uuid [not null]
   category appliance_category [not null]
+  name varchar(100) [not null, note: 'What the participant calls it, e.g. Wasmachine boven or Zwembadpomp']
   power_kw numeric(6,2) [not null, note: 'Vermogen van het apparaat']
   earliest_start time [not null, note: 'Comfortgrens: vroegste starttijd']
   latest_end time [not null, note: 'Comfortgrens: uiterlijk klaar']
   min_run_minutes smallint [not null, note: 'Minimale looptijd per dag']
 
   indexes {
-    (participant_id, category) [unique]
+    (participant_id, name) [unique, note: 'Several appliances of one kind are allowed, with different names']
   }
 
   Note: 'Flexibele apparaten en comfortgrenzen per deelnemer, invoer voor de optimizer'
@@ -85,7 +91,7 @@ Table settings {
   value jsonb [not null]
   updated_at timestamptz [not null, default: `now()`]
 
-  Note: 'Systeeminstellingen, beheerd door de admin'
+  Note: 'System settings, managed by the administrator. Keys starting with tariff_ are readable for participants through the function tariff_settings() (price indication).'
 }
 
 // ───────────── Meterdata ─────────────
@@ -183,6 +189,7 @@ Table advice {
   advice_date date [not null, note: 'Dag waarvoor het advies geldt']
   rank smallint [not null, note: '1 tot en met 3 (top 3)']
   appliance_category appliance_category [not null]
+  appliance_id uuid [note: 'The appliance the advice is about; empty when that appliance was deleted']
   suggested_start timestamptz [not null]
   suggested_end timestamptz [not null]
   impact impact_class [not null]
@@ -206,6 +213,7 @@ Ref: meters.participant_id > participants.id [delete: set null]
 Ref: readings.meter_reference > meters.meter_reference [delete: restrict]
 Ref: forecasts.participant_id > participants.id [delete: cascade]
 Ref: advice.participant_id > participants.id [delete: cascade]
+Ref: advice.appliance_id > participant_appliances.id [delete: set null]
 
 // ───────────── Groepen ─────────────
 
