@@ -1,16 +1,10 @@
 import { describe, expect, it } from 'vitest'
 import type { Advice, CommunityForecastBucket, Forecast } from '../../api/types'
 import {
-  adviceLabel, adviceSaving, cheapestWindow, expectedUse, followStats, pricesPerHour, shortName, sunWindow, surplusPerHour,
-  usagePerHour,
+  adviceLabel, adviceSaving, expectedUse, followStats, shortName, sunAndUsage, sunWindow, surplusPerHour, usagePerHour,
 } from './summary'
 
 // 1 April 2026 is summer time: local = UTC + 2
-const quarter = (utcHour: number, minute: number, price: number) => ({
-  ts: `2026-04-01T${String(utcHour).padStart(2, '0')}:${String(minute).padStart(2, '0')}:00Z`,
-  price_eur_per_kwh: price,
-})
-
 const hourly = (utcHour: number, surplus: number): CommunityForecastBucket => ({
   ts: `2026-04-01T${String(utcHour).padStart(2, '0')}:00:00Z`, to_grid_kwh: surplus + 10, from_grid_kwh: 10,
   surplus_kwh: surplus, participant_count: 20,
@@ -29,19 +23,18 @@ describe('expected surplus and sun window', () => {
   })
 })
 
-describe('prices per hour', () => {
-  it('averages the quarters of an hour and adds the surcharge, in cents', () => {
-    const hours = pricesPerHour([quarter(8, 0, 0.1), quarter(8, 15, 0.2), quarter(9, 0, -0.02)], 0.16)
-    expect(hours).toEqual([
-      { ts: '2026-04-01T08:00:00.000Z', hour: '10:00', cents: 31 },
-      { ts: '2026-04-01T09:00:00.000Z', hour: '11:00', cents: 14 },
+describe('sunAndUsage', () => {
+  it('scales surplus and usage each to their own busiest hour and merges them per hour', () => {
+    const sun = surplusPerHour([hourly(10, 10), hourly(11, 40)])
+    const use = [
+      { ts: '2026-04-01T11:00:00.000Z', hour: '13:00', kwh: 0.2 },
+      { ts: '2026-04-01T18:00:00.000Z', hour: '20:00', kwh: 0.8 },
+    ]
+    expect(sunAndUsage(sun, use)).toEqual([
+      { ts: '2026-04-01T10:00:00.000Z', hour: '12:00', surplus: 10, usage: null, surplusShare: 0.25, usageShare: null },
+      { ts: '2026-04-01T11:00:00.000Z', hour: '13:00', surplus: 40, usage: 0.2, surplusShare: 1, usageShare: 0.25 },
+      { ts: '2026-04-01T18:00:00.000Z', hour: '20:00', surplus: null, usage: 0.8, surplusShare: null, usageShare: 1 },
     ])
-  })
-
-  it('finds the cheapest three hours', () => {
-    const prices = [10, 9, 2, 1, 3, 8, 12].map((cents, i) => quarter(6 + i, 0, cents / 100))
-    expect(cheapestWindow(pricesPerHour(prices, 0))).toEqual({ from: '10:00', to: '13:00' })
-    expect(cheapestWindow([])).toBeNull()
   })
 })
 

@@ -47,37 +47,42 @@ export function usagePerHour(forecasts: Forecast[]): HourUsage[] {
   })
 }
 
-export interface HourPrice {
+export interface SunUsagePoint {
   ts: string
-  hour: string // HH:mm, local time
-  cents: number // euro cents per kWh with a normal dynamic contract: price + surcharge
+  hour: string
+  surplus: number | null // expected solar surplus of the Stolp (kWh)
+  usage: number | null // the participant's predicted consumption (kWh)
+  surplusShare: number | null // surplus as a share of its busiest hour (0..1)
+  usageShare: number | null // usage as a share of its busiest hour (0..1)
 }
 
-/** Average price per hour (from the quarter prices) plus the surcharge, in cents per kWh. */
-export function pricesPerHour(prices: EnergyPrice[], surchargeEurPerKwh: number): HourPrice[] {
-  const hours = new Map<number, number[]>()
-  for (const p of prices) {
-    const start = Math.floor(Date.parse(p.ts) / 3_600_000) * 3_600_000
-    hours.set(start, [...(hours.get(start) ?? []), p.price_eur_per_kwh])
+/** Surplus and own usage per hour on one chart. They differ a lot in size (the whole
+ * Stolp against one household), so each is scaled to its own busiest hour: the chart
+ * compares shapes; the tooltip shows the real amounts. */
+export function sunAndUsage(sun: HourSurplus[], usage: HourUsage[]): SunUsagePoint[] {
+  const maxSun = Math.max(0, ...sun.map((h) => h.surplus))
+  const maxUse = Math.max(0, ...usage.map((h) => h.kwh))
+  const points = new Map<string, SunUsagePoint>()
+  const point = (ts: string, hour: string): SunUsagePoint => {
+    const key = new Date(ts).toISOString()
+    let p = points.get(key)
+    if (!p) {
+      p = { ts: key, hour, surplus: null, usage: null, surplusShare: null, usageShare: null }
+      points.set(key, p)
+    }
+    return p
   }
-  return [...hours.entries()].sort(([a], [b]) => a - b).map(([start, values]) => {
-    const ts = new Date(start).toISOString()
-    const average = values.reduce((sum, v) => sum + v, 0) / values.length
-    return { ts, hour: formatTime(ts), cents: Math.round((average + surchargeEurPerKwh) * 1000) / 10 }
-  })
-}
-
-/** The cheapest block of consecutive hours (default three), as local times. */
-export function cheapestWindow(hours: HourPrice[], length = 3): { from: string; to: string } | null {
-  if (hours.length < length) return null
-  let best = 0
-  let bestSum = Infinity
-  for (let i = 0; i + length <= hours.length; i++) {
-    const sum = hours.slice(i, i + length).reduce((total, h) => total + h.cents, 0)
-    if (sum < bestSum) [best, bestSum] = [i, sum]
+  for (const h of sun) {
+    const p = point(h.ts, h.hour)
+    p.surplus = h.surplus
+    p.surplusShare = maxSun > 0 ? h.surplus / maxSun : 0
   }
-  const end = new Date(Date.parse(hours[best + length - 1].ts) + 3_600_000).toISOString()
-  return { from: hours[best].hour, to: formatTime(end) }
+  for (const h of usage) {
+    const p = point(h.ts, h.hour)
+    p.usage = h.kwh
+    p.usageShare = maxUse > 0 ? h.kwh / maxUse : 0
+  }
+  return [...points.values()].sort((a, b) => Date.parse(a.ts) - Date.parse(b.ts))
 }
 
 /** What to show for an advice: the action, and the appliance's own name when that says

@@ -1,6 +1,6 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { texts } from '../texts'
-import { api, ApiError, request, resetSession } from './client'
+import { api, ApiError, giveFeedback, loginAs, request, resetSession } from './client'
 
 function json(status: number, body: unknown): Response {
   return new Response(JSON.stringify(body), { status, headers: { 'Content-Type': 'application/json' } })
@@ -90,5 +90,28 @@ describe('api', () => {
     await expect(api.upload(file)).resolves.toMatchObject({ import_id: 'abc' })
     const body = fetchMock.mock.calls[1][1]?.body as FormData
     expect((body.get('file') as File).name).toBe('a.csv')
+  })
+})
+
+describe('participant requests', () => {
+  it('logs in as a participant, or returns null for a wrong password', async () => {
+    fetchMock.mockResolvedValueOnce(json(200, { access_token: 'p-tok', user: { id: 'u', role: 'participant', participant_id: 'p' } }))
+    await expect(loginAs('p02@example.org', 'pw')).resolves.toMatchObject({ access_token: 'p-tok' })
+    fetchMock.mockResolvedValueOnce(json(401, { detail: 'Invalid email or password' }))
+    await expect(loginAs('p02@example.org', 'wrong')).resolves.toBeNull()
+  })
+
+  it('sends feedback with the participant token, not the demo token', async () => {
+    fetchMock.mockResolvedValueOnce(json(200, { id: 'a1', feedback: 'accepted' }))
+    await giveFeedback('p-tok', 'a1', 'accepted')
+    const [url, init] = fetchMock.mock.calls[0]
+    expect(`${init?.method} ${String(url)}`).toBe('PUT /v1/advice/a1/feedback')
+    expect((init?.headers as Record<string, string>).Authorization).toBe('Bearer p-tok')
+    expect(JSON.parse(String(init?.body))).toEqual({ feedback: 'accepted' })
+  })
+
+  it('reports an expired participant session', async () => {
+    fetchMock.mockResolvedValueOnce(json(401, { detail: 'Token expired' }))
+    await expect(giveFeedback('old', 'a1', null)).rejects.toThrow(texts.participantPage.sessionExpired)
   })
 })

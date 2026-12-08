@@ -20,7 +20,7 @@ The administrator area and the participant area are separate, each with its own 
 
 | Route | Tab | Frontend API |
 | --- | --- | --- |
-| `/deelnemer/morgen` | **Morgen**: advice for tomorrow, when solar energy is expected to be left over in the Stolp, the participant's own expected consumption per hour, tomorrow's grid prices; the three charts line up hour by hour with the advice windows shaded | `/advice`, `/forecasts`, `/forecasts/community`, `/prices`, `/tariffs` |
+| `/deelnemer/morgen` | **Morgen**: advice for tomorrow, each with "Ja, ik doe dit" / "Nee, liever niet" (stored as feedback; needs a real participant login), and one chart with bars for the solar energy expected to be left over in the Stolp and a line for the participant's predicted consumption, each scaled to its own busiest hour, with the advice windows shaded | `/advice`, `PUT /advice/{id}/feedback`, `/forecasts`, `/forecasts/community`, `/prices`, `/tariffs` |
 | `/deelnemer/verbruik` | **Mijn verbruik**: own consumption in one day (per quarter hour, as measured), week (per day, Monday to Sunday), month (per day) or year (per month); choose which one with the arrows or any date in it; split into solar energy from the neighbours and the rest | `/readings` |
 | `/deelnemer/besparing` | **Besparing**: what the Stolp contract saved up to today compared with a normal dynamic contract, and what the whole Stolp saved | `/savings`, `/advice`, `/simultaneity` |
 
@@ -28,7 +28,7 @@ The admin view of a participant has a link that opens their participant screen (
 
 Notes:
 
-- All requests still use the demo administrator account from `.env.local`; the login only remembers (in this browser tab) that the administrator logged in and which participant is shown. The real login (`POST /v1/auth/login`, participant token, route guards) comes later. Never use the demo account outside local development: the password ends up in the JavaScript bundle.
+- A participant who logs in with their real password (the seed accounts `p01@example.org` … use the demo password) gets their own token, used only to react to advice (`PUT /advice/{id}/feedback` is for the participant role). Everything else, and logins without a correct password, use the demo administrator account from `.env.local`; the login only remembers (in this browser tab) that the administrator logged in and which participant is shown. The real login (`POST /v1/auth/login`, participant token, route guards) comes later. Never use the demo account outside local development: the password ends up in the JavaScript bundle.
 - The headline simultaneity is the API's total (sum of shared energy / sum of feed-in), never an average of daily percentages.
 - The participant screen avoids technical terms and only shows what is known at 16:00 (`FORECAST_TIME` in `src/features/participant-view/summary.ts`). Giving feedback on advice needs the participant's own token, so it is not possible yet.
 - Light and dark mode: every top bar has a switch. Without a choice the page follows the system setting; a choice is stored in this browser (`src/app/theme.ts`).

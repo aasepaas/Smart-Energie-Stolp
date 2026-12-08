@@ -1,15 +1,17 @@
 // Login screen for participants and the administrator (component 'Authentication' in
-// C4 3.1). Demo: there is no check yet. Submitting (also with Enter) with the
-// administrator's address opens the admin area; any other address opens the screen of
-// the participant that belongs to it. Later this calls POST /v1/auth/login, keeps the
-// user's own token and sends them to the area of their role.
+// C4 3.1). Submitting (also with Enter):
+//   administrator's address  -> admin area (demo: no check yet)
+//   participant              -> real login (POST /v1/auth/login); with a correct password
+//                               the participant's own token is kept, so they can react to
+//                               advice. Otherwise (demo) the screen of the participant that
+//                               belongs to the address opens, without reacting.
 
 import { useState, type FormEvent } from 'react'
 import { useNavigate } from 'react-router'
-import { api } from '../../api/client'
+import { api, loginAs } from '../../api/client'
 import { errorText } from '../../errors'
 import { texts } from '../../texts'
-import { isAdminEmail, participantForEmail, saveAdminSession, saveSession } from '../session'
+import { isAdminEmail, participantForEmail, saveAdminSession, saveParticipantToken, saveSession } from '../session'
 import { ThemeToggle } from '../ThemeToggle'
 
 export function LoginPage() {
@@ -33,6 +35,14 @@ export function LoginPage() {
     }
     setBusy(true)
     try {
+      const real = password ? await loginAs(email.trim().toLowerCase(), password) : null
+      if (real && real.user.role === 'participant' && real.user.participant_id) {
+        saveSession(real.user.participant_id)
+        saveParticipantToken(real.access_token)
+        navigate('/deelnemer/morgen')
+        return
+      }
+      saveParticipantToken(null)
       const [participants, appliances] = await Promise.all([api.participants(), api.appliances()])
       const participant = participantForEmail(email, participants, new Set(appliances.map((a) => a.participant_id)))
       if (!participant) {

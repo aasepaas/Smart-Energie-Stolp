@@ -9,7 +9,7 @@ import { errorText } from '../errors'
 import { FORECAST_TIME, shortName } from '../features/participant-view/summary'
 import { addDays } from '../format'
 import { texts } from '../texts'
-import { loadSession, ParticipantContext, saveSession } from './session'
+import { loadSession, ParticipantContext, saveParticipantToken, saveSession } from './session'
 import { ThemeToggle } from './ThemeToggle'
 import { useLatestImport } from './useLatestImport'
 
@@ -28,6 +28,8 @@ export function ParticipantLayout() {
     const as = params.get('als')
     if (as) {
       saveSession(as)
+      saveParticipantToken(null) // an administrator looking along: no reactions
+
       setParticipantId(as)
       setParams({}, { replace: true })
     }
@@ -58,6 +60,7 @@ export function ParticipantLayout() {
 
   function logout() {
     saveSession(null)
+    saveParticipantToken(null)
     navigate('/login')
   }
 

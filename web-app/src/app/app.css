@@ -1063,3 +1063,53 @@ td:last-child {
     width: 100%;
   }
 }
+
+/* ---------- Reaction to advice ---------- */
+
+.reaction {
+  margin-top: 10px;
+}
+
+.reaction-question {
+  display: block;
+  font-size: 0.875rem;
+  color: var(--text-secondary);
+  margin-bottom: 4px;
+}
+
+.reaction-buttons {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+
+.reaction-buttons button {
+  background: var(--page);
+  color: var(--text-primary);
+  border: 1px solid var(--rule);
+  font-weight: 500;
+  padding: 6px 14px;
+}
+
+.reaction-buttons .choice-yes.active {
+  background: var(--brand);
+  border-color: var(--brand);
+  color: var(--brand-text);
+}
+
+.reaction-buttons .choice-no.active {
+  background: var(--subtle);
+  border-color: var(--text-secondary);
+  color: var(--text-primary);
+}
+
+.reaction-status {
+  margin: 6px 0 0;
+  font-size: 0.875rem;
+  color: var(--text-secondary);
+}
+
+.advice-rejected .advice-action,
+.advice-rejected .advice-time {
+  color: var(--text-muted);
+}

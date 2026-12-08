@@ -85,6 +85,38 @@ export async function request<T>(path: string, init: RequestInit = {}): Promise<
   }
 }
 
+// ---------- Requests as a participant (with their own token) ----------
+
+export interface ParticipantLogin {
+  access_token: string
+  user: { id: string; role: string; participant_id: string | null }
+}
+
+/** Real login of a participant; null when the e-mail address or password is wrong. */
+export async function loginAs(email: string, password: string): Promise<ParticipantLogin | null> {
+  const response = await send(`${BASE}/auth/login`, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ email, password }),
+  })
+  if (response.status === 401 || response.status === 422) return null
+  if (!response.ok) throw new ApiError(response.status, await errorMessage(response))
+  return (await response.json()) as ParticipantLogin
+}
+
+/** A participant's reaction to an advice: they plan to follow it, or not (null withdraws). */
+export async function giveFeedback(participantToken: string, adviceId: string,
+  feedback: 'accepted' | 'rejected' | null): Promise<Advice> {
+  const response = await send(`${BASE}/advice/${encodeURIComponent(adviceId)}/feedback`, {
+    method: 'PUT',
+    headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${participantToken}` },
+    body: JSON.stringify({ feedback }),
+  })
+  if (response.status === 401) throw new ApiError(401, texts.participantPage.sessionExpired)
+  if (!response.ok) throw new ApiError(response.status, await errorMessage(response))
+  return (await response.json()) as Advice
+}
+
 async function send(url: string, init: RequestInit): Promise<Response> {
   try {
     return await fetch(url, init)

@@ -36,7 +36,7 @@ export const texts = {
     password: 'Wachtwoord',
     submit: 'Inloggen',
     demoNote: (adminEmail: string) =>
-      `Demo: inloggen werkt nog zonder controle. Met ${adminEmail} kom je in het beheer. Met een adres als p02@example.org zie je deelnemer P02; met een ander adres de eerste deelnemer met apparaten.`,
+      `Demo: met ${adminEmail} kom je in het beheer (zonder controle). Deelnemers: met p02@example.org en het demowachtwoord log je echt in als P02 en kun je op adviezen reageren. Met een ander adres of wachtwoord zie je het scherm zonder te kunnen reageren.`,
     emailRequired: 'Vul je e-mailadres in.',
   },
 
@@ -151,29 +151,28 @@ export const texts = {
     } satisfies Record<ApplianceCategory, string>,
     adviceWhy: 'Je gebruikt dan zonnestroom van je buren in plaats van stroom van het net.',
     adviceSaving: (euro: string) => `Dat scheelt je ongeveer ${euro}.`,
+    planQuestion: 'Ga je dit doen?',
+    accept: 'Ja, ik doe dit',
+    reject: 'Nee, liever niet',
+    accepted: 'Je hebt laten weten dat je dit gaat doen.',
+    rejected: 'Je hebt laten weten dat je dit niet doet.',
+    undo: 'Ongedaan maken',
+    respondLogin: 'Log in met je eigen wachtwoord om op een advies te reageren.',
+    sessionExpired: 'Je bent te lang ingelogd geweest. Log opnieuw in om te reageren.',
 
     sunTitle: 'Wanneer is er morgen zonnestroom over?',
     sunWindow: (from: string, to: string) => `Naar verwachting is er morgen zonnestroom over in de Stolp tussen ${from} en ${to}.`,
     noSun: 'Morgen is er naar verwachting nauwelijks zonnestroom over in de Stolp.',
-    sunIntro: 'Hoe hoger de staaf, hoe meer zonnestroom er naar verwachting over is. Dat is het beste moment voor apparaten die kunnen wachten. We tellen hiervoor de voorspellingen van alle deelnemers bij elkaar op.',
-    sunChartLabel: 'Staafdiagram: verwachte zonnestroom die morgen per uur over is in de Stolp',
+    sunIntro:
+      'De staven laten zien wanneer er zonnestroom over is in de Stolp, de lijn wanneer je zelf stroom gebruikt. Allebei zijn ze geschaald op hun eigen drukste uur, zodat je ze makkelijk naast elkaar legt: verbruik dat je van de pieken van de lijn naar de staven verschuift, komt van je buren. De echte hoeveelheden zie je als je over de grafiek beweegt.',
     surplus: 'Verwachte zonnestroom over',
-    usageTitle: 'Jouw verwachte verbruik morgen',
-    usageIntro: 'Zo verwachten we dat je morgen stroom van het net gebruikt, per uur. Leg dit naast de zonnestroom hierboven: verbruik dat je naar de zonnige uren verschuift, komt van je buren.',
-    usageChartLabel: 'Staafdiagram: jouw verwachte stroomverbruik van het net per uur voor morgen',
-    usage: 'Jouw verwachte verbruik',
-    noUsage: 'Voor morgen is er nog geen voorspelling van je verbruik.',
-
-    priceTitle: 'Wat stroom van het net morgen kost',
-    priceIntro: 'De prijzen voor morgen zijn sinds vandaag bekend. Dit is wat je per kWh zou betalen met een gewoon dynamisch contract, inclusief belastingen.',
-    cheapest: (from: string, to: string) => `Morgen is stroom van het net het goedkoopst tussen ${from} en ${to}.`,
-    noPrices: 'De stroomprijzen voor morgen zijn nog niet bekend.',
-    ownUse: (kwh: string, from: string, to: string) =>
-      `We verwachten dat je morgen ongeveer ${kwh} stroom van het net gebruikt, het meest tussen ${from} en ${to}.`,
-    chartLabel: 'Staafdiagram: stroomprijs van het net per uur voor morgen, in cent per kWh',
-    price: 'Prijs per uur',
     adviceWindow: 'Jouw advies',
-    cents: (value: string) => `${value} ct per kWh`,
+    ownUse: (kwh: string, from: string, to: string) =>
+      `We voorspellen dat je morgen ongeveer ${kwh} stroom van het net gebruikt, het meest tussen ${from} en ${to}.`,
+    usage: 'Jouw voorspelde verbruik',
+    combinedChartLabel:
+      'Diagram met staven voor de verwachte zonnestroom die morgen per uur over is in de Stolp, en een lijn voor jouw voorspelde verbruik per uur',
+    noUsage: 'Voor morgen is er nog geen voorspelling van je verbruik.',
 
     savingsTitle: 'Wat het je tot nu toe oplevert',
     savingsPeriod: (from: string, to: string) => `Van ${from} tot en met vandaag, ${to}`,

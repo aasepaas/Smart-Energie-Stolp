@@ -9,6 +9,7 @@ import type { Participant } from '../api/types'
 
 const PARTICIPANT_KEY = 'ses-demo-participant'
 const ADMIN_KEY = 'ses-demo-admin'
+const TOKEN_KEY = 'ses-participant-token'
 const memory = new Map<string, string>()
 
 function read(key: string): string | null {
@@ -36,6 +37,15 @@ export function loadSession(): string | null {
 
 export function saveSession(participantId: string | null): void {
   write(PARTICIPANT_KEY, participantId)
+}
+
+/** The participant's own access token, after a real login (needed to react to advice). */
+export function loadParticipantToken(): string | null {
+  return read(TOKEN_KEY)
+}
+
+export function saveParticipantToken(token: string | null): void {
+  write(TOKEN_KEY, token)
 }
 
 export function loadAdminSession(): boolean {
