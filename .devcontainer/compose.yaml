@@ -28,11 +28,12 @@ services:
       SES_TOKEN_PROCESSING: dev-processing
       SES_TOKEN_TRAINING: dev-training
       SES_TOKEN_FORECAST: dev-forecast
+      SES_TOKEN_FRONTEND: dev-frontend
     depends_on:
       db:
         condition: service_healthy
       mlflow:
-        condition: service_started
+        condition: service_healthy
 
   db:
     image: timescale/timescaledb:2.30.2-pg17
@@ -70,23 +71,94 @@ services:
         condition: service_healthy
     ports:
       - "127.0.0.1:8001:8001"
-  
-  mlflow:
-    image: ghcr.io/mlflow/mlflow:v3.16.1
+
+  frontend-api:
+    build:
+      context: ../services/frontend-api
     restart: unless-stopped
-    command: >
-      mlflow server
-      --host 0.0.0.0
-      --port 5000
-      --backend-store-uri sqlite:////mlflow/mlflow.db
-      --artifacts-destination /mlflow/artifacts
-      --serve-artifacts
-      --allowed-hosts mlflow,mlflow:*,localhost,localhost:*,127.0.0.1:*
+    # --reload: restarts the API on every change in src/
+    command: uvicorn frontend_api.main:app --host 0.0.0.0 --port 8002 --reload --reload-dir /app/src
     volumes:
-      - mlflow-data:/mlflow
+      - ../services/frontend-api/src:/app/src
+    environment:
+      FRONTEND_DATABASE_URL: postgresql://ses_frontend:user@db:5432/ses
+      SES_JWT_SECRET: dev-jwt-secret-only-for-local-development
+      REFRESH_COOKIE_SECURE: "false"
+      CORS_ORIGINS: http://localhost:5173
+      PROCESSING_SERVICE_URL: http://data-processing-service:8000
+      SES_TOKEN_FRONTEND: dev-frontend
+    depends_on:
+      db:
+        condition: service_healthy
+    ports:
+      - "127.0.0.1:8002:8002"
+
+  data-processing-service:
+    build:
+      context: ../services/data-processing-service
+    restart: unless-stopped
+    # --reload: restarts the service on every change in src/
+    command: uvicorn data_processing_service.import_endpoint:app --host 0.0.0.0 --port 8000 --reload --reload-dir /app/src
+    volumes:
+      - ../services/data-processing-service/src:/app/src
+    environment:
+      BACKEND_API_URL: http://backend-api:8001/v1
+      SES_TOKEN_PROCESSING: dev-processing
+      SES_TOKEN_FRONTEND: dev-frontend
+    depends_on:
+      backend-api:
+        condition: service_healthy
+    ports:
+      - "127.0.0.1:8000:8000"
+
+  # Ingest and training pipeline: POST /training-runs trains the LightGBM model and
+  # registers it in the model registry. Also by hand in the dev container:
+  #   python -m training_pipeline
+  training-pipeline:
+    build:
+      context: ../services/training-pipeline
+      additional_contexts:
+        ses-common: ../packages/ses-common
+    restart: unless-stopped
+    # --reload: restarts the service on every change in src/ or in ses-common
+    command: >
+      uvicorn training_pipeline.training_orchestrator:app --host 0.0.0.0 --port 8003
+      --reload --reload-dir /app/src --reload-dir /app/ses-common/src
+    volumes:
+      - ../services/training-pipeline/src:/app/src
+      - ../packages/ses-common/src:/app/ses-common/src
+      - training-weather-cache:/tmp/ses-weather
+    environment:
+      BACKEND_API_URL: http://backend-api:8001/v1
+      SES_TOKEN_TRAINING: dev-training
+      SES_TOKEN_PROCESSING: dev-processing   # caller of POST /training-runs
+      MLFLOW_TRACKING_URI: http://mlflow:5000
+      HOLDOUT_DAYS: "60"
+      EXCLUDE_METERS: ""                     # for example GV02 when its data is damaged
+    depends_on:
+      backend-api:
+        condition: service_healthy
+      mlflow:
+        condition: service_healthy
+    ports:
+      - "127.0.0.1:8003:8003"
+
+  # Model registry (MLflow): tracking server and model registry, see model-registry/.
+  # Starts automatically with the dev container; the healthcheck in the Dockerfile
+  # makes the services that depend on it wait until MLflow really answers.
+  mlflow:
+    build:
+      context: ../model-registry
+    restart: unless-stopped
+    volumes:
+      - model-registry-data:/mlflow
     ports:
       - "127.0.0.1:5000:5000"
 
 volumes:
   db-data:
-  mlflow-data:
+  # Runs, scores and model versions of MLflow. Replaces the old volume mlflow-data,
+  # whose files belong to root and are not writable for the non-root MLflow user.
+  model-registry-data:
+  # Historical weather of Open-Meteo, so it is not fetched again on every training run
+  training-weather-cache:

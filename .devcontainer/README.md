@@ -34,7 +34,10 @@ psql -c '\dt'                             # alle tabellen
 | --- | --- | --- | --- |
 | `dev` | werkcontainer met Python 3.12 en Node 22 | | |
 | `db` | PostgreSQL 17 met TimescaleDB | `db:5432` | `localhost:5432` |
-| `mlflow` | MLflow tracking server en model registry | `http://mlflow:5000` | `http://localhost:5000` |
+| `mlflow` | MLflow tracking server and model registry, built from `model-registry/` | `http://mlflow:5000` | `http://localhost:5000` |
+| `frontend-api` | Frontend API with `--reload` on `src/` | `http://frontend-api:8002` | `http://localhost:8002/docs` |
+| `data-processing-service` | Data processing service with `--reload` on `src/` | `http://data-processing-service:8000` | `http://localhost:8000/docs` |
+| `training-pipeline` | Ingest and training pipeline with `--reload` on `src/` and `packages/ses-common/src` | `http://training-pipeline:8003` | `http://localhost:8003/docs` |
 
 - Database en gebruiker heten `ses` (wachtwoord `ses`), alleen voor lokaal gebruik. `DATABASE_URL`, de `PG*`-variabelen en `MLFLOW_TRACKING_URI` staan klaar, dus `psql` werkt zonder argumenten.
 - De werkcontainer wacht tot de database healthy is.
@@ -52,7 +55,7 @@ Bij **elke start** van de container draait daarna `alembic upgrade head` (`postS
 
 ## Data en opnieuw beginnen
 
-- De database staat in het volume `ses-dev_db-data`, MLflow in `ses-dev_mlflow-data`. Ze blijven bewaard als je de container sluit.
+- The database is stored in the volume `ses-dev_db-data`, MLflow in `ses-dev_model-registry-data` and the historical weather of the training pipeline in `ses-dev_training-weather-cache`. They are kept when you close the container. The old volume `ses-dev_mlflow-data` is no longer used and can be removed with `docker volume rm ses-dev_mlflow-data`.
 - De SQL in `database/init/` draait alleen bij de eerste start van een lege database (extensies en rollen). Het schema zelf komt uit de Alembic-migraties.
 - Database leegmaken zonder het volume te verwijderen: `alembic downgrade base` en daarna `upgrade head`.
 - Helemaal opnieuw beginnen: container sluiten, `docker volume rm ses-dev_db-data` en **Rebuild and Reopen in Container**.

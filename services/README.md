@@ -7,7 +7,7 @@ De backend-containers van SES, allemaal in Python. Elke map is een eigen Docker-
 | `frontend-api/` | Frontend API | enige ingang voor de web app |
 | `backend-api/` | Backend API | interne API tussen services en database |
 | `processing-service/` | Data processing service | CSV importeren en gelijktijdigheid berekenen |
-| `training-pipeline/` | Ingest and training pipeline | na elke export effect meten en hertrainen |
+| `training-pipeline/` | Ingest and training pipeline | measures the effect of advice and retrains the LightGBM model after every import |
 | `forecast-pipeline/` | Forecast pipeline | elke avond voorspellen en adviseren |
 
 Gedeelde code (backend client, datamodellen, configuratie) staat in `packages/ses-common/`.

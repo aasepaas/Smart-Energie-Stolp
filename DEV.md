@@ -141,13 +141,14 @@ Development happens inside the VS Code dev container. Setup and troubleshooting:
 | --- | --- | --- | --- |
 | `dev` | Work container, Python 3.12 and Node 22 | | |
 | `db` | PostgreSQL 17 with TimescaleDB 2.x | `db:5432` | `localhost:5432` |
-| `mlflow` | MLflow tracking server and model registry | `http://mlflow:5000` | `http://localhost:5000` |
+| `mlflow` | MLflow tracking server and model registry, built from `model-registry/` | `http://mlflow:5000` | `http://localhost:5000` |
 | `backend-api` | Backend API with `--reload` on `src/` | `http://backend-api:8001` | `http://localhost:8001/docs` |
+| `training-pipeline` | Ingest and training pipeline with `--reload` on `src/` and `ses-common` | `http://training-pipeline:8003` | `http://localhost:8003/docs` |
 
 Preset environment variables in `dev`: `DATABASE_URL`, `PG*` (so `psql` works without arguments), `MLFLOW_TRACKING_URI`, `ALEMBIC_CONFIG`, `BACKEND_API_URL`, `SES_TOKEN_*` and `SES_PASSWORD_*`.
 These values are for local development only and are not secrets.
 
-Data is stored in the volumes `ses-dev_db-data` and `ses-dev_mlflow-data`.
+Data is stored in the volumes `ses-dev_db-data`, `ses-dev_model-registry-data` (MLflow) and `ses-dev_training-weather-cache`.
 
 ### Adding a new service to the dev container
 

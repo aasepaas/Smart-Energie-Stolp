@@ -110,7 +110,7 @@ model {
   }
 
   weatherData = externalSystem 'Weather service' {
-    description 'Public weather API (EU) with a 48-hour forecast of irradiance, cloud cover and temperature'
+    description 'Public weather API (EU) with a 48-hour forecast and archived past forecasts of irradiance and temperature per quarter hour'
     technology 'HTTPS, REST/JSON'
   }
 
@@ -178,8 +178,8 @@ model {
       authentication -> apiClient 'logs in and refreshes token' {
         technology 'POST /auth/login, POST /auth/refresh'
       }
-      dataView -> apiClient 'requests readings, simultaneity, prices and advice' {
-        technology 'GET /readings, /simultaneity, /prices, /advice'
+      dataView -> apiClient 'requests readings, simultaneity, forecasts, prices and advice' {
+        technology 'GET /readings, /simultaneity, /forecasts, /prices, /advice'
       }
       dataImport -> apiClient 'uploads CSV file' {
         technology 'POST /uploads'
@@ -199,20 +199,20 @@ model {
         technology 'FastAPI routers, Pydantic'
       }
       component authentication 'Authentication' {
-        description 'Verifies the JWT and checks whether the role and owner may access the requested data'
-        technology 'JWT, role-based access'
+        description 'Logs users in, issues access and refresh tokens and checks whether the role and owner may access the requested data'
+        technology 'JWT, Argon2, role-based access'
       }
       component queryBuilder 'Query builder' {
         description 'Translates a request into a parameterised query, limited to the data of the caller'
-        technology 'SQLAlchemy Core'
+        technology 'psycopg, parameterised SQL'
       }
       component queryExecutor 'Query executor' {
-        description 'Runs the query with the read-mostly frontend role and returns the rows'
+        description 'Runs the query in one transaction per request with the database role of the user and the participant for row-level security'
         technology 'psycopg connection pool'
       }
       component uploadHandler 'Upload handler' {
         description 'Checks file type and size of a CSV upload and forwards it to the data processing service'
-        technology 'multipart streaming'
+        technology 'httpx, multipart'
       }
 
       apiEndpoints -> authentication 'verifies token and permissions' {
@@ -334,31 +334,34 @@ model {
 
     // ─────────── Ingest and training pipeline (after every export) ───────────
     trainingPipeline = container 'Ingest and training pipeline' {
-      description 'After every export: ingests training data, measures the effect of advice and retrains the models'
-      technology 'Python, PyCaret, scikit-learn, XGBoost'
+      description 'After every export: ingests training data, measures the effect of advice and retrains the LightGBM forecast model'
+      technology 'Python, LightGBM, MLflow client'
 
       component trainingOrchestrator 'Training orchestrator' {
-        description 'Receives the trigger and runs effect measurement, feature building, model selection, training and evaluation in order'
+        description 'Receives the trigger and runs effect measurement, feature building, training and evaluation in order'
         technology 'FastAPI, POST /training-runs'
       }
       component featureBuilder 'Feature builder' {
-        description 'Joins readings and calendar features into a training set (no lags of yesterday)'
+        description 'Joins readings, calendar features and historical weather per quarter hour into a training set (no lags of yesterday)'
         technology 'pandas'
+      }
+      component weatherClient 'Weather client' {
+        description 'Fetches archived 15-minute weather forecasts for the training period, cached on a volume'
+        technology 'urllib (ses-common)'
+        style {
+          size small
+        }
       }
       component effectMeasurement 'Effect measurement' {
         description 'Compares actual consumption with the P50 forecast to measure whether advice was followed'
         technology 'pandas'
       }
-      component modelSelector 'Model selection' {
-        description 'Trains and compares many candidate algorithms on the training set and picks the best one per model'
-        technology 'PyCaret, compare_models'
-      }
       component modelTrainer 'Model trainer' {
-        description 'Trains the selected algorithm as quantile forecasters (P10, P50, P90), plus participant clusters and the acceptance model'
-        technology 'scikit-learn or XGBoost'
+        description 'Trains LightGBM as quantile forecasters (P10, P50, P90) for feed-in and consumption; later also participant clusters and the acceptance model'
+        technology 'LightGBM'
       }
       component modelEvaluator 'Model evaluator' {
-        description 'Scores the candidate on a hold-out period and promotes it only if it beats the production model'
+        description 'Scores the candidate on a hold-out period the production model has not seen, registers it and promotes it only if it is at least as good as production'
         technology 'pinball loss, MAE'
       }
       component backendClient 'Backend client' {
@@ -375,16 +378,16 @@ model {
       trainingOrchestrator -> featureBuilder 'builds training set' {
         technology 'function call'
       }
-      trainingOrchestrator -> modelSelector 'selects best algorithm' {
-        technology 'function call'
-      }
-      trainingOrchestrator -> modelTrainer 'trains selected algorithm' {
+      trainingOrchestrator -> modelTrainer 'trains candidate and final model' {
         technology 'function call'
       }
       trainingOrchestrator -> modelEvaluator 'evaluates and promotes candidates' {
         technology 'function call'
       }
       featureBuilder -> backendClient 'reads readings and measured effect' {
+        technology 'function call'
+      }
+      featureBuilder -> weatherClient 'gets historical weather' {
         technology 'function call'
       }
       effectMeasurement -> backendClient 'reads advice, readings and forecasts, writes effect' {
@@ -395,7 +398,7 @@ model {
     // ─────────── Forecast pipeline (every evening) ───────────
     forecastPipeline = container 'Forecast pipeline' {
       description 'Every evening, after the day-ahead prices are published: forecasts generation and consumption for tomorrow and generates the top 3 advice per participant'
-      technology 'Python, scikit-learn, XGBoost, PuLP'
+      technology 'Python, LightGBM, PuLP'
 
       component scheduler 'Run scheduler' {
         description 'Starts the evening run after the Apex prices for tomorrow are available (after 15:00) and calls the steps in order'
@@ -415,7 +418,7 @@ model {
       }
       component forecaster 'Forecaster' {
         description 'Forecasts generation and consumption per quarter hour with P10, P50 and P90 bands'
-        technology 'scikit-learn or XGBoost (from registry)'
+        technology 'LightGBM (from registry)'
       }
       component optimizer 'Optimizer' {
         description 'Schedules flexible appliance categories (transport, heat pump, air conditioning) into forecast surplus (P10) within comfort limits; can optionally plan the community battery as shared storage for surplus that participants cannot shift'
@@ -497,7 +500,7 @@ model {
         description 'Pseudonym, connection (up to 250 A), comfort limits and appliance categories: transport, heat pump, air conditioning'
       }
       users = table 'users' {
-        description 'Login accounts with role (participant or administrator) and link to participant'
+        description 'Login accounts with role (participant, viewer, administrator or superadmin) and link to participant'
       }
       simultaneity = table 'simultaneity' {
         description 'Shared kWh per quarter hour and participant'
@@ -546,7 +549,7 @@ model {
     #level1
     technology 'HTTPS'
   }
-  ses -> weatherData 'fetches 48-hour weather forecast' {
+  ses -> weatherData 'fetches weather forecasts and archived forecasts' {
     #level1
     technology 'HTTPS, REST/JSON'
   }
@@ -574,9 +577,9 @@ model {
   }
   ses.frontendAPI -> ses.processingService 'forwards uploaded CSV file' {
     #level2
-    technology 'HTTP, POST /imports (multipart)'
+    technology 'HTTP, POST /imports (multipart), service token'
   }
-  ses.frontendAPI -> ses.database 'reads participant data and prices, writes settings and feedback' {
+  ses.frontendAPI -> ses.database 'reads participant data and prices, writes feedback, comfort limits and admin data' {
     #level2
     technology 'SQL over TCP 5432, frontend role'
   }
@@ -591,6 +594,10 @@ model {
   ses.trainingPipeline -> ses.backendAPI 'reads training data and advice, writes measured effect' {
     #level2
     technology 'HTTP, REST/JSON'
+  }
+  ses.trainingPipeline -> weatherData 'fetches archived weather forecasts for training' {
+    #level2
+    technology 'HTTPS, REST/JSON'
   }
   ses.trainingPipeline -> ses.modelRegistry 'logs runs and scores, registers and promotes model versions' {
     #level2
@@ -636,9 +643,9 @@ model {
   }
   ses.frontendAPI.uploadHandler -> ses.processingService.importEndpoint 'forwards uploaded CSV file' {
     #level3
-    technology 'HTTP, POST /imports (multipart)'
+    technology 'HTTP, POST /imports (multipart), service token'
   }
-  ses.frontendAPI.queryExecutor -> ses.database.sqlInterface 'reads participant data and prices, writes settings and feedback' {
+  ses.frontendAPI.queryExecutor -> ses.database.sqlInterface 'reads participant data and prices, writes feedback, comfort limits and admin data' {
     #level3
     technology 'SQL over TCP 5432, frontend role'
   }
@@ -653,6 +660,10 @@ model {
   ses.trainingPipeline.backendClient -> ses.backendAPI.apiEndpoints 'reads training data and advice, writes measured effect' {
     #level3
     technology 'HTTP, REST/JSON'
+  }
+  ses.trainingPipeline.weatherClient -> weatherData 'fetches archived weather forecasts for training' {
+    #level3
+    technology 'HTTPS, REST/JSON'
   }
   ses.trainingPipeline.modelEvaluator -> ses.modelRegistry 'logs runs and scores, registers and promotes model versions' {
     #level3

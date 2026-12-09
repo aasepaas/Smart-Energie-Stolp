@@ -105,9 +105,9 @@ All containers run with Docker Compose on a local server.
 | **Frontend API** | Python, FastAPI | Single entry point for the web app. Verifies JWT, role and data ownership, queries the database with the frontend role, forwards CSV uploads to the Data processing service. |
 | **Backend API** | Python, FastAPI, psycopg | Internal API between the backend services and the database. Service token per container, switches to a database role per request. |
 | **Data processing service** | Python, FastAPI, pandas | Imports meter data idempotently, links meters, calculates simultaneity, triggers training. |
-| **Ingest and training pipeline** | Python, PyCaret, scikit-learn, XGBoost | After every import: measures the effect of advice, builds features, selects and trains models, promotes a model only if it beats production. |
-| **Forecast pipeline** | Python, scikit-learn, XGBoost, PuLP (HiGHS) | Every evening at 20:00 (after the day-ahead prices are published at 15:00): fetches prices and weather, forecasts P10/P50/P90, optimises appliance schedules, ranks the top 3 advice per participant. |
-| **Model registry** | MLflow | Model versions, training runs and scores. The forecast pipeline only uses versions with alias `production`. |
+| **Ingest and training pipeline** | Python, FastAPI, LightGBM, MLflow client | After every import: measures the effect of advice, builds features (with historical weather), trains the LightGBM quantile models, promotes a model only if it is at least as good as production. |
+| **Forecast pipeline** | Python, LightGBM, PuLP (HiGHS) | Every evening at 20:00 (after the day-ahead prices are published at 15:00): fetches prices and weather, forecasts P10/P50/P90, optimises appliance schedules, ranks the top 3 advice per participant. |
+| **Model registry** | MLflow (`model-registry/Dockerfile`) | Model versions, training runs and scores. The forecast pipeline only uses versions with alias `production`. |
 | **Database** | PostgreSQL 17 with TimescaleDB | Readings, meters, simultaneity, forecasts, prices, advice, accounts and settings. |
 
 ### Allowed communication paths
@@ -117,12 +117,13 @@ Only these paths exist. Do not add a new one without updating the C4 model first
 | From | To | How |
 | --- | --- | --- |
 | Web app | Frontend API | HTTPS, REST/JSON and multipart, Bearer JWT |
-| Frontend API | Data processing service | HTTP `POST /imports` (multipart) |
+| Frontend API | Data processing service | HTTP `POST /imports` (multipart), service token |
 | Frontend API | Database | SQL, login role `ses_frontend` |
 | Data processing service | Backend API | HTTP REST/JSON |
 | Data processing service | Ingest and training pipeline | HTTP `POST /training-runs`, asynchronous |
 | Ingest and training pipeline | Backend API | HTTP REST/JSON |
 | Ingest and training pipeline | Model registry | MLflow REST API |
+| Ingest and training pipeline | Weather service | HTTPS REST/JSON (archived forecasts for training) |
 | Forecast pipeline | Backend API | HTTP REST/JSON |
 | Forecast pipeline | Model registry | MLflow REST API |
 | Forecast pipeline | Weather service, Apex data API | HTTPS REST/JSON |
@@ -142,7 +143,7 @@ Consequences:
 | Frontend API | API endpoints, authentication, query builder, query executor, upload handler |
 | Backend API | API endpoints (routers), authentication (service token), query builder, query executor |
 | Data processing service | `import_endpoint`, `import_orchestrator`, `csv_parser`, `validator`, `meter_linker`, `simultaneity_calculator`, `backend_client`, `training_notifier` |
-| Ingest and training pipeline | `training_orchestrator`, `effect_measurement`, `feature_builder`, `model_selector`, `model_trainer`, `model_evaluator`, `backend_client` |
+| Ingest and training pipeline | `training_orchestrator`, `effect_measurement`, `feature_builder`, `model_trainer`, `model_evaluator`; backend client and weather client from `ses-common` |
 | Forecast pipeline | `scheduler`, `price_client`, `weather_client`, `model_loader`, `forecaster`, `optimizer`, `ranker`, `backend_client` |
 
 ### Database
@@ -162,8 +163,9 @@ Design: [`database/erd/ses-database.dbml`](database/erd/ses-database.dbml). Sche
 ### Machine learning
 
 - Forecasts per quarter hour with quantiles **P10, P50, P90** for generation and consumption.
-- Model selection with PyCaret `compare_models`, training as quantile forecasters (scikit-learn or XGBoost).
-- Evaluation on a hold-out period with pinball loss and MAE; a candidate is promoted only if it beats the production model.
+- The algorithm is **LightGBM** (chosen in the research phase, no automatic model selection): one quantile model per target (feed-in, consumption) and quantile (P10, P50, P90).
+- Features: meter, calendar in local time, weather per quarter hour (`temperature_2m`, `shortwave_radiation` from Open-Meteo) and the mean profile of the meter. Weather is mandatory in training and forecasting.
+- Evaluation on a hold-out period the production model has not seen, with pinball loss and MAE; a candidate is promoted only if it beats the baseline and is at least as good as the production model.
 - No lag features of yesterday (data arrives only a few times per year).
 - The optimiser plans into the **P10** surplus within the comfort limits of each appliance.
 - The ranker classifies advice as high, medium or low impact by expected shared kWh and ranks by impact times the chance of being followed; the price only adds a small weight.
@@ -177,9 +179,12 @@ Design: [`database/erd/ses-database.dbml`](database/erd/ses-database.dbml). Sche
 | Database schema, roles, RLS (migration `0001`) | Working |
 | Backend API | Working, endpoints listed in `services/backend-api/README.md` |
 | Data processing service | Import, parser, validator and simultaneity calculator (recalculated after each import) working; meter linker and training notifier still to do |
-| Frontend API, Web app | Not started (README only) |
-| Training pipeline, Forecast pipeline | Not started (README only) |
-| `packages/ses-common` | Not started (README only) |
+| Frontend API | Working, endpoints listed in `services/frontend-api/README.md` |
+| Web app | Not started (README only) |
+| Model registry | Working: own image (`model-registry/`), healthcheck, starts with the dev container |
+| Training pipeline | Working: effect measurement, feature builder, model trainer, model evaluator, `POST /training-runs`; not yet triggered by the Data processing service (training notifier still to do) |
+| Forecast pipeline | Not started (README and weather client only) |
+| `packages/ses-common` | Backend client, weather, features and forecast model; `db.py`, `schemas.py`, `timeutils.py` still to do |
 
 Sprint 1 focus: database, Backend API, model registry (possibly with a simulated model) and a simple forecast pipeline.
 
@@ -188,7 +193,6 @@ Sprint 1 focus: database, Backend API, model registry (possibly with a simulated
 These are known and should be fixed in their own ticket, not as a side effect of another change.
 
 - `services/README.md` mentions `processing-service/`; the folder is `data-processing-service/`.
-- `services/frontend-api/README.md` and the port label in `.devcontainer/devcontainer.json` still say Flask; the decision is FastAPI.
 - The C4 model mentions tables `meter_links` and per-participant `simultaneity`; the DBML (leading for the database) uses `meters` and `community_simultaneity`.
 - Several READMEs, comments, test names and fixtures are still in Dutch; everything must become English (see DEV.md).
 - `data-processing-service` uses hatchling and Python `>=3.10`; the standard is setuptools and Python `>=3.12`.
