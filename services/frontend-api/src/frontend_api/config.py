@@ -44,3 +44,13 @@ MAX_PERIOD_DAYS = int(os.environ.get("MAX_PERIOD_DAYS", "366"))
 TIMEZONE = os.environ.get("SES_TIMEZONE", "Europe/Amsterdam")
 
 MIN_PASSWORD_LENGTH = 12
+
+# Price indication: defaults when the administrator has not set the tariffs (settings
+# tariff_stolp_eur_per_kwh and tariff_dynamic_surcharge_eur_per_kwh), in euro per kWh.
+# Stolp tariff: what a participant pays for energy shared within the Stolp.
+# Surcharge: energy tax, VAT and supplier margin on top of the day-ahead price in a
+# normal dynamic contract.
+DEFAULT_TARIFFS = {
+    "tariff_stolp_eur_per_kwh": 0.10,
+    "tariff_dynamic_surcharge_eur_per_kwh": 0.16,
+}

@@ -193,6 +193,29 @@ def community_simultaneity(db: Session, start: datetime, end: datetime,
     )
 
 
+def latest_forecast_day(db: Session) -> date | None:
+    """The (local) day of the most recent forecast: normally tomorrow, made today.
+    Row-level security limits a participant to their own forecasts."""
+    row = db.one("SELECT (max(ts) AT TIME ZONE %s)::date AS day FROM forecasts", [config.TIMEZONE])
+    return row["day"] if row else None
+
+
+def community_forecast(db: Session, start: datetime, end: datetime, bucket: str) -> list[dict]:
+    """Expected feed-in, consumption and solar surplus of the whole community, from the
+    P50 of every participant (through community_forecast(), also for participants).
+    The surplus is worked out per quarter (feed-in minus consumption, never below 0) and
+    then summed per bucket. Quarters with fewer than 3 participants are left out."""
+    return db.all(
+        "SELECT time_bucket(%(width)s::interval, ts, %(tz)s) AS ts, "
+        "       round(sum(to_grid_kwh), 3) AS to_grid_kwh, "
+        "       round(sum(from_grid_kwh), 3) AS from_grid_kwh, "
+        "       round(sum(GREATEST(to_grid_kwh - from_grid_kwh, 0)), 3) AS surplus_kwh, "
+        "       min(participant_count) AS participant_count "
+        "FROM community_forecast(%(start)s, %(end)s) GROUP BY 1 ORDER BY 1",
+        {"start": start, "end": end, "width": BUCKETS[bucket], "tz": config.TIMEZONE},
+    )
+
+
 def forecasts(db: Session, start: datetime, end: datetime,
               participant_id: UUID | None) -> list[dict]:
     """The most recent forecast per participant and quarter hour."""
@@ -218,21 +241,24 @@ def energy_prices(db: Session, start: datetime, end: datetime) -> list[dict]:
 
 # ---------- Advice ----------
 
+# Advice with the name of the appliance it is about (alias a, appliance pa)
 ADVICE_COLUMNS = (
-    "id, participant_id, advice_date, rank, appliance_category::text AS appliance_category, "
-    "suggested_start, suggested_end, impact::text AS impact, expected_shared_kwh, "
-    "feedback::text AS feedback, measured_effect_kwh"
+    "a.id, a.participant_id, a.advice_date, a.rank, "
+    "a.appliance_category::text AS appliance_category, a.appliance_id, "
+    "pa.name AS appliance_name, a.suggested_start, a.suggested_end, a.impact::text AS impact, "
+    "a.expected_shared_kwh, a.feedback::text AS feedback, a.measured_effect_kwh"
 )
 
 
 def advice(db: Session, start_date: date, end_date: date,
            participant_id: UUID | None) -> list[dict]:
     params: dict[str, Any] = {"start": start_date, "end": end_date}
-    where = _participant_filter("participant_id", participant_id, params)
+    where = _participant_filter("a.participant_id", participant_id, params)
     return db.all(
-        f"SELECT {ADVICE_COLUMNS} FROM advice "
-        f"WHERE advice_date BETWEEN %(start)s AND %(end)s{where} "
-        "ORDER BY advice_date, participant_id, rank",
+        f"SELECT {ADVICE_COLUMNS} FROM advice a "
+        "LEFT JOIN participant_appliances pa ON pa.id = a.appliance_id "
+        f"WHERE a.advice_date BETWEEN %(start)s AND %(end)s{where} "
+        "ORDER BY a.advice_date, a.participant_id, a.rank",
         params,
     )
 
@@ -240,7 +266,9 @@ def advice(db: Session, start_date: date, end_date: date,
 def set_advice_feedback(db: Session, advice_id: UUID, feedback: str | None) -> dict | None:
     """Only the feedback column; RLS limits a participant to their own advice."""
     return db.one(
-        f"UPDATE advice SET feedback = %s WHERE id = %s RETURNING {ADVICE_COLUMNS}",
+        "WITH a AS (UPDATE advice SET feedback = %s WHERE id = %s RETURNING *) "
+        f"SELECT {ADVICE_COLUMNS} FROM a "
+        "LEFT JOIN participant_appliances pa ON pa.id = a.appliance_id",
         [feedback, advice_id],
     )
 
@@ -248,7 +276,7 @@ def set_advice_feedback(db: Session, advice_id: UUID, feedback: str | None) -> d
 # ---------- Appliances and comfort limits ----------
 
 APPLIANCE_COLUMNS = (
-    "id, participant_id, category::text AS category, power_kw, earliest_start, "
+    "id, participant_id, category::text AS category, name, power_kw, earliest_start, "
     "latest_end, min_run_minutes"
 )
 
@@ -258,23 +286,25 @@ def appliances(db: Session, participant_id: UUID | None) -> list[dict]:
     where = _participant_filter("participant_id", participant_id, params)
     return db.all(
         f"SELECT {APPLIANCE_COLUMNS} FROM participant_appliances WHERE true{where} "
-        "ORDER BY participant_id, category",
+        "ORDER BY participant_id, name",
         params,
     )
 
 
 def create_appliance(db: Session, fields: Mapping[str, Any]) -> dict:
     return db.one(
-        "INSERT INTO participant_appliances (participant_id, category, power_kw, "
+        "INSERT INTO participant_appliances (participant_id, category, name, power_kw, "
         "earliest_start, latest_end, min_run_minutes) VALUES (%(participant_id)s, "
-        "%(category)s, %(power_kw)s, %(earliest_start)s, %(latest_end)s, %(min_run_minutes)s) "
+        "%(category)s, %(name)s, %(power_kw)s, %(earliest_start)s, %(latest_end)s, "
+        "%(min_run_minutes)s) "
         f"RETURNING {APPLIANCE_COLUMNS}",
         fields,
     )
 
 
 def update_appliance(db: Session, appliance_id: UUID, fields: Mapping[str, Any]) -> dict | None:
-    """Only comfort limits (the database refuses other columns for web_participant)."""
+    """Comfort limits, and the name for an administrator (the database refuses other
+    columns for web_participant)."""
     query = _update("participant_appliances", fields, "id", appliance_id, APPLIANCE_COLUMNS)
     return db.one(query, {**fields, "_key": appliance_id})
 
@@ -314,4 +344,53 @@ def put_setting(db: Session, key: str, value: Any) -> dict:
         "ON CONFLICT (key) DO UPDATE SET value = EXCLUDED.value, updated_at = now() "
         "RETURNING key, value, updated_at",
         [key, Jsonb(value)],
+    )
+
+
+# ---------- Price indication ----------
+
+
+def tariffs(db: Session) -> dict[str, float]:
+    """Tariff settings through tariff_settings() (also readable for participants)."""
+    values = dict(config.DEFAULT_TARIFFS)
+    for row in db.all("SELECT key, value FROM tariff_settings()"):
+        if row["key"] in values and isinstance(row["value"], (int, float)):
+            values[row["key"]] = float(row["value"])
+    return values
+
+
+def community_savings(db: Session, start: datetime, end: datetime,
+                      surcharge: float) -> dict:
+    """Shared energy of the whole community in quarters with a day-ahead price, and what
+    it would have cost with a normal dynamic contract (price + surcharge)."""
+    return db.one(
+        "SELECT coalesce(sum(c.shared_kwh) FILTER (WHERE p.ts IS NOT NULL), 0) AS shared_kwh, "
+        "       coalesce(sum(c.shared_kwh * (p.price_eur_per_kwh + %(surcharge)s)), 0) "
+        "       AS cost_dynamic_eur, "
+        "       count(*) FILTER (WHERE p.ts IS NULL AND c.shared_kwh > 0) AS quarters_without_price "
+        "FROM community_simultaneity c LEFT JOIN energy_prices p ON p.ts = c.ts "
+        "WHERE c.ts >= %(start)s AND c.ts < %(end)s",
+        {"start": start, "end": end, "surcharge": surcharge},
+    )
+
+
+def participant_savings(db: Session, start: datetime, end: datetime, participant_id: UUID,
+                        surcharge: float) -> dict:
+    """The participant's share of the shared energy (from_grid / total from_grid × shared,
+    per quarter) in quarters with a price, and its cost with a normal dynamic contract."""
+    return db.one(
+        "WITH q AS ("
+        "  SELECT r.ts, sum(r.from_grid_kwh) AS from_grid "
+        "  FROM readings r JOIN meters m ON m.meter_reference = r.meter_reference "
+        "  WHERE m.participant_id = %(participant_id)s AND r.ts >= %(start)s AND r.ts < %(end)s "
+        "  GROUP BY r.ts"
+        "), share AS ("
+        "  SELECT q.from_grid / c.total_from_grid_kwh * c.shared_kwh AS kwh, p.price_eur_per_kwh AS price "
+        "  FROM q JOIN community_simultaneity c ON c.ts = q.ts "
+        "  JOIN energy_prices p ON p.ts = q.ts "
+        "  WHERE c.total_from_grid_kwh > 0"
+        ") "
+        "SELECT coalesce(sum(kwh), 0) AS shared_kwh, "
+        "       coalesce(sum(kwh * (price + %(surcharge)s)), 0) AS cost_dynamic_eur FROM share",
+        {"start": start, "end": end, "participant_id": participant_id, "surcharge": surcharge},
     )
