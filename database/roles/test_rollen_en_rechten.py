@@ -76,7 +76,7 @@ RI = {"SELECT": ALL, "INSERT": ALL}
 RIW = {"SELECT": ALL, "INSERT": ALL, "UPDATE": ALL}
 RIWD = {"SELECT": ALL, "INSERT": ALL, "UPDATE": ALL, "DELETE": True}
 
-USERS_READABLE = {"id", "email", "role", "participant_id"}  # nooit password_hash
+USERS_READABLE = {"id", "email", "role", "participant_id", "must_change_password"}  # nooit password_hash
 
 # Per tabel en rol: welke actie op welke kolommen. Wat hier niet staat, is verboden.
 EXPECTED = {
@@ -89,7 +89,7 @@ EXPECTED = {
         "web_admin": {
             "SELECT": USERS_READABLE,
             "INSERT": ALL,
-            "UPDATE": {"email", "password_hash", "role", "participant_id"},
+            "UPDATE": {"email", "password_hash", "role", "participant_id", "must_change_password"},
             "DELETE": True,
         },
     },
@@ -353,6 +353,14 @@ def test_inlogfunctie_alleen_voor_ses_frontend(conn):
                            ("web_participant", False), ("web_admin", False)]:
         actual = query(conn, "SELECT has_function_privilege(%s, %s, 'EXECUTE')", [role, fn])[0][0]
         assert actual == expected, f"{role} EXECUTE op {fn}: verwacht {expected}"
+
+
+def test_wachtwoordfuncties_alleen_voor_ses_frontend(conn):
+    for fn in ("public.auth_user_by_id(uuid)", "public.set_own_password(uuid, varchar)"):
+        for role, expected in [("ses_frontend", True), ("ses_backend", False),
+                               ("web_participant", False), ("web_admin", False)]:
+            actual = query(conn, "SELECT has_function_privilege(%s, %s, 'EXECUTE')", [role, fn])[0][0]
+            assert actual == expected, f"{role} EXECUTE op {fn}: verwacht {expected}"
 
 
 def test_tariefunctie_voor_web_rollen(conn):

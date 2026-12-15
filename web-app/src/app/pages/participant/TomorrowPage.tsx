@@ -3,7 +3,7 @@
 // expected to be left over in the Stolp and the participant's own predicted consumption.
 
 import { useEffect, useState } from 'react'
-import { api, giveFeedback } from '../../../api/client'
+import { api } from '../../../api/client'
 import type { Advice, CommunityForecastBucket, EnergyPrice, Forecast, Tariffs } from '../../../api/types'
 import { errorText } from '../../../errors'
 import { AdviceSection } from '../../../features/participant-view/AdviceSection'
@@ -19,7 +19,7 @@ import {
 } from '../../../features/participant-view/summary'
 import { addDays, formatDate, formatKwhPlain as formatKwh, periodRange } from '../../../format'
 import { texts } from '../../../texts'
-import { loadParticipantToken, useParticipant } from '../../session'
+import { useParticipant } from '../../session'
 
 interface TomorrowData {
   advice: Advice[]
@@ -31,11 +31,10 @@ interface TomorrowData {
 
 export function TomorrowPage() {
   const t = texts.participantPage
-  const { participant, today } = useParticipant()
+  const { participant, today, canRespond } = useParticipant()
   const tomorrow = addDays(today, 1)
   const [data, setData] = useState<TomorrowData | null>(null)
   const [error, setError] = useState<string | null>(null)
-  const token = loadParticipantToken()
 
   useEffect(() => {
     let cancelled = false
@@ -60,10 +59,9 @@ export function TomorrowPage() {
     }
   }, [participant.id, tomorrow])
 
-  // The reaction is saved with the participant's own token; the screen shows it right away
+  // Only the participant themselves can react (their own login); shown right away
   async function respond(adviceId: string, feedback: 'accepted' | 'rejected' | null) {
-    if (!token) return
-    const updated = await giveFeedback(token, adviceId, feedback)
+    const updated = await api.giveFeedback(adviceId, feedback)
     setData((current) => current && {
       ...current,
       advice: current.advice.map((a) => (a.id === adviceId ? { ...a, feedback: updated.feedback } : a)),
@@ -87,7 +85,7 @@ export function TomorrowPage() {
             <h2 id="advice-title">{t.tomorrowTitle(formatDate(tomorrow))}</h2>
             <p className="made-at">{madeOn ? t.madeAt(formatDate(madeOn), FORECAST_TIME) : t.notYet(FORECAST_TIME)}</p>
             <AdviceSection advice={data.advice} prices={data.prices} tariffs={data.tariffs}
-              onRespond={token ? respond : null} />
+              onRespond={canRespond ? respond : null} />
           </section>
           <SunSection data={data} />
         </>

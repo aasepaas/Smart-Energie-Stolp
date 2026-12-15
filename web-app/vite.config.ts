@@ -22,6 +22,5 @@ export default defineConfig({
   },
   test: {
     environment: 'node',
-    env: { VITE_DEMO_EMAIL: 'demo@example.org', VITE_DEMO_PASSWORD: 'demo password 123' },
   },
 })

@@ -127,8 +127,8 @@ def test_login_refresh_logout(d):
     r = c.post("/v1/auth/login", json={"email": d["email_a"].upper(), "password": PASSWORD})
     assert r.status_code == 200
     body = r.json()
-    assert body["user"] == {"id": str(d["user_a"]), "role": "participant",
-                            "participant_id": str(d["a"])}
+    assert body["user"] == {"id": str(d["user_a"]), "email": d["email_a"], "role": "participant",
+                            "participant_id": str(d["a"]), "must_change_password": False}
     cookie = r.headers["set-cookie"]
     assert "ses_refresh=" in cookie and "HttpOnly" in cookie and "Path=/v1/auth" in cookie
 
@@ -447,6 +447,7 @@ def test_create_user_command(d, monkeypatch, capsys):
     assert main([email]) == 2  # already exists
     login = d["client"].post("/v1/auth/login", json={"email": email, "password": PASSWORD})
     assert login.status_code == 200 and login.json()["user"]["role"] == "administrator"
+    assert login.json()["user"]["must_change_password"] is False  # the operator chose it
 
     monkeypatch.setenv("SES_USER_PASSWORD", "short")
     assert main([f"cli2-{d['tag']}@example.org"]) == 1
@@ -530,3 +531,87 @@ def test_latest_forecast_day(d):
     assert c.get("/v1/forecasts/latest-day", headers=bearer(d["admin"])).json()["day"] >= DAY
     assert c.get("/v1/forecasts/latest-day", headers=bearer(d["participant"])).json() == {"day": DAY}
     assert c.get("/v1/forecasts/latest-day", headers=bearer(d["viewer"])).status_code == 403
+
+
+# ---------- Data quality ----------
+
+
+def test_data_quality_finds_gaps_per_meter(d):
+    c, meter = d["client"], f"TFQ{d['tag']}"
+    with psycopg.connect(ADMIN_URL, autocommit=True) as conn:
+        conn.execute("INSERT INTO meters VALUES (%s, %s)", [meter, d["a"]])
+        # 12:00, 12:15 and 13:00 present: 12:30 and 12:45 are missing
+        conn.cursor().executemany("INSERT INTO readings VALUES (%s, %s, 0, 1)", [
+            (meter, "2098-06-01T12:00:00+00:00"), (meter, "2098-06-01T12:15:00+00:00"),
+            (meter, "2098-06-01T13:00:00+00:00")])
+    rows = c.get("/v1/data-quality", headers=bearer(d["admin"]), params={"start": START, "end": END}).json()
+    row = next(r for r in rows if r["meter_reference"] == meter)
+    assert row["participant_name"] == f"test-fapi-{d['tag']}-a"
+    assert (row["expected_quarters"], row["present_quarters"], row["missing_quarters"]) == (5, 3, 2)
+    assert row["completeness"] == 0.6
+    assert row["gaps"] == [{"start": "2098-06-01T12:30:00Z", "end": "2098-06-01T13:00:00Z", "quarters": 2}]
+    # a meter with consecutive readings has no gaps
+    assert next(r for r in rows if r["meter_reference"] == d["meter_a"])["gaps"] == []
+    assert c.get("/v1/data-quality", headers=bearer(d["participant"]),
+                 params={"start": START, "end": END}).status_code == 403
+
+
+# ---------- Passwords ----------
+
+
+def test_temporary_password_must_be_changed(d):
+    c, admin = d["client"], bearer(d["admin"])
+    email = f"temp-{d['tag']}@example.org"
+    created = c.post("/v1/users", headers=admin, json={
+        "email": email, "password": PASSWORD, "role": "participant", "participant_id": str(d["b"])})
+    assert created.status_code == 201 and created.json()["must_change_password"] is True
+
+    login = c.post("/v1/auth/login", json={"email": email, "password": PASSWORD}).json()
+    assert login["user"]["must_change_password"] is True
+    token = {"Authorization": f"Bearer {login['access_token']}"}
+
+    # wrong current password, same password and too short are refused
+    assert c.post("/v1/auth/password", headers=token, json={
+        "current_password": "wrong password!", "new_password": "a new long password"}).status_code == 403
+    assert c.post("/v1/auth/password", headers=token, json={
+        "current_password": PASSWORD, "new_password": PASSWORD}).status_code == 422
+    assert c.post("/v1/auth/password", headers=token, json={
+        "current_password": PASSWORD, "new_password": "short"}).status_code == 422
+
+    changed = c.post("/v1/auth/password", headers=token, json={
+        "current_password": PASSWORD, "new_password": "a new long password"})
+    assert changed.status_code == 200 and changed.json()["user"]["must_change_password"] is False
+    assert c.post("/v1/auth/login", json={"email": email, "password": PASSWORD}).status_code == 401
+    again = c.post("/v1/auth/login", json={"email": email, "password": "a new long password"}).json()
+    assert again["user"]["must_change_password"] is False
+    me = c.get("/v1/auth/me", headers={"Authorization": f"Bearer {again['access_token']}"}).json()
+    assert me["email"] == email and me["must_change_password"] is False
+
+    # a reset by the administrator is temporary again
+    user_id = created.json()["id"]
+    reset = c.patch(f"/v1/users/{user_id}", headers=admin, json={"password": "reset by the admin"})
+    assert reset.json()["must_change_password"] is True
+    c.delete(f"/v1/users/{user_id}", headers=admin)
+
+
+def test_refresh_follows_a_changed_email(d):
+    c, admin = d["client"], bearer(d["admin"])
+    email = f"move-{d['tag']}@example.org"
+    user_id = c.post("/v1/users", headers=admin, json={
+        "email": email, "password": PASSWORD, "role": "viewer", "must_change_password": False}).json()["id"]
+    assert c.post("/v1/auth/login", json={"email": email, "password": PASSWORD}).status_code == 200
+    c.patch(f"/v1/users/{user_id}", headers=admin, json={"email": f"moved-{d['tag']}@example.org"})
+    refreshed = c.post("/v1/auth/refresh")
+    assert refreshed.status_code == 200 and refreshed.json()["user"]["email"] == f"moved-{d['tag']}@example.org"
+    c.post("/v1/auth/logout")
+    c.delete(f"/v1/users/{user_id}", headers=admin)
+
+
+def test_too_many_failed_logins_are_refused(d):
+    c = d["client"]
+    for _ in range(5):
+        assert c.post("/v1/auth/login", json={"email": d["email_a"], "password": "wrong"}).status_code == 401
+    # also the right password is refused for a while
+    assert c.post("/v1/auth/login", json={"email": d["email_a"], "password": PASSWORD}).status_code == 429
+    # other addresses are not affected
+    assert c.post("/v1/auth/login", json={"email": d["email_admin"], "password": PASSWORD}).status_code == 200

@@ -12,7 +12,8 @@ The administrator area and the participant area are separate, each with its own 
 
 | Route | Tab | Frontend API |
 | --- | --- | --- |
-| `/beheer/stolp` | **Energiestolp**: import the CSV export (the administrator collects it from the grid operator), simultaneity over a period, forecast of the whole Stolp for the coming day or another day, latest imports | `/uploads`, `/simultaneity`, `/savings`, `/forecasts/latest-day`, `/forecasts/community` |
+| `/beheer/stolp` | **Energiestolp**: simultaneity over a period, forecast of the whole Stolp for the coming day or another day | `/simultaneity`, `/savings`, `/forecasts/latest-day`, `/forecasts/community` |
+| `/beheer/imports` | **Imports**: import the CSV export (the administrator collects it from the grid operator); the imported files with date, period, rows and new meters, and the reason when an import failed; where data is missing per meter (between its first and last reading), with one conclusion on top | `/uploads`, `/data-quality` |
 | `/beheer/deelnemers/:id?` | **Deelnemers**: one table with all participants; a participant opens with their consumption history, meters and appliances | `/participants`, `/appliances`, `/meters`, `/readings`, `/advice` |
 | `/beheer/instellingen` | **Instellingen**: the energy price parameters of the price indication (Stolp tariff and surcharge of a dynamic contract) | `/tariffs`, `PUT /settings/{key}` |
 
@@ -28,7 +29,7 @@ The admin view of a participant has a link that opens their participant screen (
 
 Notes:
 
-- A participant who logs in with their real password (the seed accounts `p01@example.org` … use the demo password) gets their own token, used only to react to advice (`PUT /advice/{id}/feedback` is for the participant role). Everything else, and logins without a correct password, use the demo administrator account from `.env.local`; the login only remembers (in this browser tab) that the administrator logged in and which participant is shown. The real login (`POST /v1/auth/login`, participant token, route guards) comes later. Never use the demo account outside local development: the password ends up in the JavaScript bundle.
+- Real login for every role (`POST /v1/auth/login`): the access token stays in memory, the refresh token in an HttpOnly cookie; after a reload the session is restored with that cookie. Routes are guarded per role (`src/auth/`); the Frontend API and the database check again. A temporary password (new account or reset) must be changed first (`/wachtwoord`). the login only remembers (in this browser tab) that the administrator logged in and which participant is shown. The real login (`POST /v1/auth/login`, participant token, route guards) comes later. Never use the demo account outside local development: the password ends up in the JavaScript bundle.
 - The headline simultaneity is the API's total (sum of shared energy / sum of feed-in), never an average of daily percentages.
 - The participant screen avoids technical terms and only shows what is known at 16:00 (`FORECAST_TIME` in `src/features/participant-view/summary.ts`). Giving feedback on advice needs the participant's own token, so it is not possible yet.
 - Light and dark mode: every top bar has a switch. Without a choice the page follows the system setting; a choice is stored in this browser (`src/app/theme.ts`).
@@ -53,24 +54,23 @@ All Dutch UI text is in `src/texts.ts`; code stays in English. Formatting and pe
 
 The Frontend API, Backend API, Data processing service and database start with the dev container.
 
-1. Create the demo administrator once:
+1. Create the first administrator once (or a superadmin with `--role superadmin`):
    ```bash
    cd services/frontend-api
    python -m frontend_api.create_user admin@example.org      # asks for a password (at least 12 characters)
    ```
-2. Fill in the account and start the web app, then open `http://localhost:5173`:
+2. Start the web app, open `http://localhost:5173` and log in with that account:
    ```bash
    cd web-app
-   cp .env.example .env.local      # fill in VITE_DEMO_PASSWORD
    npm install                     # only the first time
    npm run dev
    ```
-3. On **Energiestolp**, upload `database/seed/meter_data_4_weeks.csv`. Expected: 52,328 rows, 21 new meters, simultaneity 31.2 % over 16 March to 12 April 2026.
+3. On **Imports**, upload `database/seed/meter_data_4_weeks.csv`. Expected: 52,328 rows, 21 new meters, simultaneity 31.2 % over 16 March to 12 April 2026.
 4. Fill the participant pages with demo data (participants, appliances, forecasts, advice; see `database/seed/README.md`):
    ```bash
    SES_USER_PASSWORD='<admin password>' python database/seed/seed_demo.py admin@example.org
    ```
-5. **Deelnemers beheren** now lists 20 participants; **Deelnemer** opens on a participant with advice and shows the savings.
+5. **Deelnemers** now lists 20 participants, and **Accounts** their accounts `p01@example.org` … `p20@example.org` (password: the admin password). Log in as one of them to see the participant screen.
 
 Vite forwards `/v1` to `http://frontend-api:8002`. Outside the dev container: `FRONTEND_API_URL=http://localhost:8002 npm run dev`.
 

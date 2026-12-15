@@ -84,6 +84,7 @@ export function ParticipantDetail({ row, unlinkedMeters, historyEnd, onChanged, 
 
       <section aria-labelledby="name-title">
         <h2 id="name-title">{t.name}</h2>
+        <p className="muted small">{t.pseudonymHelp}</p>
         <form className="inline-form" onSubmit={rename}>
           <label className="grow">
             <span className="visually-hidden">{t.name}</span>

@@ -203,6 +203,7 @@ def setup_participants(admin: Api, seed: dict[str, dict], password: str) -> dict
         admin.call("POST", "/v1/users", ok=(201, 409), json={
             "email": f"{code.lower()}@example.org", "password": password,
             "role": "participant", "participant_id": pid,
+            "must_change_password": False,  # demo accounts: log in with the demo password
         })
     for key, value in TARIFFS.items():
         admin.call("PUT", f"/v1/settings/{key}", json={"value": value})

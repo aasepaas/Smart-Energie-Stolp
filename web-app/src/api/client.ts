@@ -1,9 +1,9 @@
 // API client (component 'API client' in C4 3.1): the only way to the Frontend API.
 //
-// Demo version: there is no login form yet. The client logs in once with the demo
-// account from .env.local (VITE_DEMO_EMAIL, VITE_DEMO_PASSWORD), keeps the access token
-// in memory and adds it to every request. On a 401 (expired token) it logs in again
-// once. The Authentication component replaces this with a real login later.
+// Every request carries the access token of the logged in user (kept in memory only,
+// see src/auth). On a 401 the client asks for a new access token once with the
+// HttpOnly refresh cookie (POST /v1/auth/refresh) and retries; when that fails too, the
+// session is over and the app shows the login screen.
 
 import { texts } from '../texts'
 import type {
@@ -12,6 +12,9 @@ import type {
   ApplianceUpdate,
   CommunityForecastBucket,
   LatestForecastDay,
+  MeterQuality,
+  NewUserAccount,
+  UserAccount,
   Forecast,
   ImportRecord,
   Meter,
@@ -36,85 +39,98 @@ export class ApiError extends Error {
   }
 }
 
-let token: string | null = null
-let pendingLogin: Promise<string> | null = null
-
-/** Forget the token (used by the tests). */
-export function resetSession(): void {
-  token = null
-  pendingLogin = null
+export interface CurrentUser {
+  id: string
+  email: string
+  role: 'participant' | 'viewer' | 'administrator' | 'superadmin'
+  participant_id: string | null
+  must_change_password: boolean
 }
 
-async function login(): Promise<string> {
-  const email = import.meta.env.VITE_DEMO_EMAIL
-  const password = import.meta.env.VITE_DEMO_PASSWORD
-  if (!email || !password) throw new ApiError(0, texts.errors.noDemoAccount)
+export interface TokenResponse {
+  access_token: string
+  user: CurrentUser
+}
+
+let token: string | null = null
+let pendingRefresh: Promise<TokenResponse | null> | null = null
+let onSessionChange: (session: TokenResponse | null) => void = () => {}
+
+/** The auth module listens here: a refreshed or ended session updates the app. */
+export function setSessionListener(listener: (session: TokenResponse | null) => void): void {
+  onSessionChange = listener
+}
+
+export function setAccessToken(value: string | null): void {
+  token = value
+}
+
+/** Forget the token (logout, and the tests). */
+export function resetSession(): void {
+  token = null
+  pendingRefresh = null
+}
+
+/** POST /auth/login. Wrong e-mail or password: 401; too many attempts: 429. */
+export async function login(email: string, password: string): Promise<TokenResponse> {
   const response = await send(`${BASE}/auth/login`, {
     method: 'POST',
     headers: { 'Content-Type': 'application/json' },
     body: JSON.stringify({ email, password }),
   })
-  if (response.status === 401) throw new ApiError(401, texts.errors.loginFailed)
+  if (response.status === 401 || response.status === 422) throw new ApiError(401, texts.login.wrong)
+  if (response.status === 429) throw new ApiError(429, texts.login.tooMany)
   if (!response.ok) throw new ApiError(response.status, await errorMessage(response))
-  const body = (await response.json()) as { access_token: string }
-  return body.access_token
+  const session = (await response.json()) as TokenResponse
+  token = session.access_token
+  return session
 }
 
-/** One login at a time, shared by all requests that need a token. */
-function accessToken(): Promise<string> {
-  if (token) return Promise.resolve(token)
-  pendingLogin ??= login()
-    .then((value) => (token = value))
-    .finally(() => (pendingLogin = null))
-  return pendingLogin
+/** A new access token from the refresh cookie; null when there is no valid session. */
+export function refreshSession(): Promise<TokenResponse | null> {
+  pendingRefresh ??= send(`${BASE}/auth/refresh`, { method: 'POST' })
+    .then(async (response) => {
+      if (!response.ok) return null
+      const session = (await response.json()) as TokenResponse
+      token = session.access_token
+      return session
+    })
+    .catch(() => null)
+    .finally(() => (pendingRefresh = null))
+  return pendingRefresh
+}
+
+export async function logout(): Promise<void> {
+  token = null
+  await send(`${BASE}/auth/logout`, { method: 'POST' }).catch(() => undefined)
+}
+
+/** Change your own password; returns the new session (must_change_password cleared). */
+export async function changePassword(currentPassword: string, newPassword: string): Promise<TokenResponse> {
+  const session = await request<TokenResponse>('/auth/password', {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ current_password: currentPassword, new_password: newPassword }),
+  })
+  token = session.access_token
+  return session
 }
 
 export async function request<T>(path: string, init: RequestInit = {}): Promise<T> {
   for (let attempt = 0; ; attempt++) {
-    const bearer = await accessToken()
     const response = await send(`${BASE}${path}`, {
       ...init,
-      headers: { ...(init.headers as Record<string, string>), Authorization: `Bearer ${bearer}` },
+      headers: { ...(init.headers as Record<string, string>), ...(token ? { Authorization: `Bearer ${token}` } : {}) },
     })
     if (response.status === 401 && attempt === 0) {
-      token = null // expired: log in again and retry once
-      continue
+      const session = await refreshSession() // expired: try the refresh cookie once
+      onSessionChange(session)
+      if (session) continue
+      throw new ApiError(401, texts.errors.sessionEnded)
     }
     if (!response.ok) throw new ApiError(response.status, await errorMessage(response))
     return (response.status === 204 ? undefined : await response.json()) as T
   }
-}
-
-// ---------- Requests as a participant (with their own token) ----------
-
-export interface ParticipantLogin {
-  access_token: string
-  user: { id: string; role: string; participant_id: string | null }
-}
-
-/** Real login of a participant; null when the e-mail address or password is wrong. */
-export async function loginAs(email: string, password: string): Promise<ParticipantLogin | null> {
-  const response = await send(`${BASE}/auth/login`, {
-    method: 'POST',
-    headers: { 'Content-Type': 'application/json' },
-    body: JSON.stringify({ email, password }),
-  })
-  if (response.status === 401 || response.status === 422) return null
-  if (!response.ok) throw new ApiError(response.status, await errorMessage(response))
-  return (await response.json()) as ParticipantLogin
-}
-
-/** A participant's reaction to an advice: they plan to follow it, or not (null withdraws). */
-export async function giveFeedback(participantToken: string, adviceId: string,
-  feedback: 'accepted' | 'rejected' | null): Promise<Advice> {
-  const response = await send(`${BASE}/advice/${encodeURIComponent(adviceId)}/feedback`, {
-    method: 'PUT',
-    headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${participantToken}` },
-    body: JSON.stringify({ feedback }),
-  })
-  if (response.status === 401) throw new ApiError(401, texts.participantPage.sessionExpired)
-  if (!response.ok) throw new ApiError(response.status, await errorMessage(response))
-  return (await response.json()) as Advice
 }
 
 async function send(url: string, init: RequestInit): Promise<Response> {
@@ -178,6 +194,11 @@ export const api = {
   savings(start: Date, end: Date, participantId?: string) {
     const extra: Record<string, string> = participantId ? { participant_id: participantId } : {}
     return request<SavingsResponse>(`/savings?${period(start, end, extra)}`)
+  },
+
+  /** Per meter: completeness and missing periods in [start, end) (administrators only). */
+  dataQuality(start: Date, end: Date) {
+    return request<MeterQuality[]>(`/data-quality?${period(start, end)}`)
   },
 
   imports(limit = 10) {
@@ -256,6 +277,28 @@ export const api = {
 
   forecasts(participantId: string, start: Date, end: Date) {
     return request<Forecast[]>(`/forecasts?${period(start, end, { participant_id: participantId })}`)
+  },
+
+  /** A participant's reaction to an advice: they plan to follow it, or not (null withdraws). */
+  giveFeedback(adviceId: string, feedback: 'accepted' | 'rejected' | null) {
+    return request<Advice>(`/advice/${encodeURIComponent(adviceId)}/feedback`, json('PUT', { feedback }))
+  },
+
+  // Accounts (administrators; administrator and superadmin accounts only for a superadmin)
+  users() {
+    return request<UserAccount[]>('/users')
+  },
+
+  createUser(account: NewUserAccount) {
+    return request<UserAccount>('/users', json('POST', account))
+  },
+
+  updateUser(id: string, changes: Partial<NewUserAccount>) {
+    return request<UserAccount>(`/users/${id}`, json('PATCH', changes))
+  },
+
+  deleteUser(id: string) {
+    return request<void>(`/users/${id}`, { method: 'DELETE' })
   },
 
   /** Advice of one participant, or of all participants (administrator) without participantId. */
