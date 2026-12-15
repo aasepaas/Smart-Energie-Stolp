@@ -14,10 +14,13 @@ export const texts = {
   admin: {
     area: 'Beheer',
     navLabel: 'Beheer',
+    viewerArea: 'Overzicht',
     community: 'Energiestolp',
+    imports: 'Imports',
     participants: 'Deelnemers',
+    accounts: 'Accounts',
     settings: 'Instellingen',
-    demoNote: 'Demo: inloggen zonder controle',
+    changePassword: 'Wachtwoord wijzigen',
     logout: 'Uitloggen',
   },
 
@@ -26,23 +29,87 @@ export const texts = {
     tomorrow: 'Morgen',
     usage: 'Mijn verbruik',
     savings: 'Besparing',
+    changePassword: 'Wachtwoord wijzigen',
     logout: 'Uitloggen',
+    preview: (name: string) => `Je bekijkt het scherm van ${name} als beheerder. Reageren op advies kan alleen de deelnemer zelf.`,
+    backToAdmin: 'Terug naar het beheer',
   },
 
   login: {
     title: 'Inloggen',
-    intro: 'Deelnemers zien hier hun advies voor morgen, hun verbruik en hun besparing. De beheerder komt in het beheer.',
+    intro: 'Log in met het e-mailadres en wachtwoord van je account.',
     email: 'E-mailadres',
     password: 'Wachtwoord',
     submit: 'Inloggen',
-    demoNote: (adminEmail: string) =>
-      `Demo: met ${adminEmail} kom je in het beheer (zonder controle). Deelnemers: met p02@example.org en het demowachtwoord log je echt in als P02 en kun je op adviezen reageren. Met een ander adres of wachtwoord zie je het scherm zonder te kunnen reageren.`,
-    emailRequired: 'Vul je e-mailadres in.',
+    emailRequired: 'Vul je e-mailadres en wachtwoord in.',
+    wrong: 'Dit e-mailadres en wachtwoord horen niet bij elkaar.',
+    tooMany: 'Te veel mislukte pogingen. Probeer het over een kwartier opnieuw.',
+    forgot: 'Wachtwoord vergeten? Vraag de beheerder om een nieuw tijdelijk wachtwoord.',
+  },
+
+  passwordPage: {
+    title: 'Wachtwoord wijzigen',
+    intro: 'Kies een wachtwoord van minstens 12 tekens. Een zin van een paar woorden is makkelijk te onthouden en moeilijk te raden.',
+    temporary: 'Je hebt een tijdelijk wachtwoord gekregen. Kies eerst een eigen wachtwoord.',
+    current: 'Huidig wachtwoord',
+    new: 'Nieuw wachtwoord',
+    repeat: 'Herhaal het nieuwe wachtwoord',
+    submit: 'Wachtwoord opslaan',
+    tooShort: 'Het nieuwe wachtwoord moet minstens 12 tekens hebben.',
+    mismatch: 'De twee nieuwe wachtwoorden zijn niet gelijk.',
+    same: 'Het nieuwe wachtwoord moet anders zijn dan het huidige.',
+    wrongCurrent: 'Het huidige wachtwoord klopt niet.',
+    done: 'Je wachtwoord is gewijzigd.',
+    cancel: 'Annuleren',
+  },
+
+  roles: {
+    participant: 'Deelnemer',
+    viewer: 'Meekijker',
+    administrator: 'Beheerder',
+    superadmin: 'Technisch beheerder',
+  },
+
+  accountsPage: {
+    title: 'Accounts',
+    intro: 'Wie kan inloggen, met welke rol. Een nieuw account krijgt een tijdelijk wachtwoord dat je zelf doorgeeft; bij de eerste keer inloggen kiest de gebruiker een eigen wachtwoord.',
+    roleHelp: {
+      participant: 'ziet het eigen advies, verbruik en de besparing',
+      viewer: 'ziet alleen het overzicht van de Energiestolp (bijvoorbeeld de opdrachtgever)',
+      administrator: 'beheert imports, deelnemers, accounts van deelnemers en instellingen',
+      superadmin: 'kan alles wat een beheerder kan, en beheert ook beheerdersaccounts',
+    },
+    newTitle: 'Nieuw account',
+    email: 'E-mailadres',
+    role: 'Rol',
+    participant: 'Deelnemer',
+    chooseParticipant: 'Kies een deelnemer',
+    tempPassword: 'Tijdelijk wachtwoord',
+    generate: 'Nieuw voorstel',
+    create: 'Account aanmaken',
+    created: (email: string, password: string) =>
+      `Account voor ${email} aangemaakt. Geef dit tijdelijke wachtwoord door: ${password}`,
+    listTitle: 'Alle accounts',
+    columns: { email: 'E-mailadres', role: 'Rol', participant: 'Deelnemer', status: 'Status' },
+    mustChange: 'tijdelijk wachtwoord',
+    active: 'actief',
+    you: '(jij)',
+    edit: 'Bewerken',
+    close: 'Sluiten',
+    save: 'Opslaan',
+    saved: 'Opgeslagen.',
+    resetPassword: 'Wachtwoord resetten',
+    reset: (password: string) => `Nieuw tijdelijk wachtwoord: ${password}. Geef het door; bij de volgende keer inloggen kiest de gebruiker een eigen wachtwoord.`,
+    remove: 'Verwijderen',
+    confirmDelete: (email: string) => `Account ${email} verwijderen? De deelnemer en zijn gegevens blijven bestaan.`,
+    notYours: 'Alleen een technisch beheerder kan dit account wijzigen.',
+    ownAccount: 'Dit is je eigen account. Je wachtwoord wijzig je via "Wachtwoord wijzigen" rechtsboven; je rol en e-mailadres past een technisch beheerder aan.',
+    participantHasAccount: 'heeft al een account',
   },
 
   communityPage: {
     title: 'Overzicht Energiestolp',
-    intro: 'Meterdata importeren en de gelijktijdigheid en voorspelling van de hele gemeenschap bekijken.',
+    intro: 'De gelijktijdigheid en de voorspelling van de hele gemeenschap.',
   },
 
   settingsPage: {
@@ -78,7 +145,7 @@ export const texts = {
     intro: 'Alle deelnemers in één overzicht. Klik op een deelnemer om meters en apparaten aan te passen.',
     periodNote: (from: string, to: string) => `Cijfers over ${from} t/m ${to}.`,
     empty: 'Nog geen deelnemers.',
-    newName: 'Naam nieuwe deelnemer',
+    newName: 'Pseudoniem nieuwe deelnemer',
     add: 'Toevoegen',
     count: (n: number) => (n === 1 ? '1 deelnemer' : `${n} deelnemers`),
     columns: {
@@ -93,7 +160,8 @@ export const texts = {
     none: '–',
     backToList: '← Alle deelnemers',
     notFound: 'Deze deelnemer bestaat niet (meer).',
-    name: 'Naam',
+    name: 'Pseudoniem',
+    pseudonymHelp: 'Gebruik geen echte naam of adres, maar een pseudoniem (bijvoorbeeld P21). Zo blijft de deelnemer in de app alleen met een pseudoniem herkenbaar.',
     save: 'Opslaan',
     saved: 'Opgeslagen.',
     remove: 'Verwijderen',
@@ -130,7 +198,7 @@ export const texts = {
     demoDay: 'Doe alsof het is:',
     demoTime: (time: string) => `na ${time}`,
     noParticipants: 'Nog geen deelnemers. Voeg ze toe in de beheeromgeving.',
-    notFound: 'Deze deelnemer bestaat niet (meer). Log opnieuw in.',
+    notFound: 'Dit account is niet aan een (bestaande) deelnemer gekoppeld. Neem contact op met de beheerder.',
     greeting: (name: string) => `Hallo ${name}`,
     intro: (today: string, time: string) => `Het is ${today}, na ${time}.`,
 
@@ -157,8 +225,7 @@ export const texts = {
     accepted: 'Je hebt laten weten dat je dit gaat doen.',
     rejected: 'Je hebt laten weten dat je dit niet doet.',
     undo: 'Ongedaan maken',
-    respondLogin: 'Log in met je eigen wachtwoord om op een advies te reageren.',
-    sessionExpired: 'Je bent te lang ingelogd geweest. Log opnieuw in om te reageren.',
+    respondLogin: 'Reageren op een advies kan alleen de deelnemer zelf.',
 
     sunTitle: 'Wanneer is er morgen zonnestroom over?',
     sunWindow: (from: string, to: string) => `Naar verwachting is er morgen zonnestroom over in de Stolp tussen ${from} en ${to}.`,
@@ -289,17 +356,43 @@ export const texts = {
     hour: 'Uur',
   },
 
+  importsPage: {
+    title: 'Imports',
+    intro: 'Meterdata importeren, zien wat er al is geïmporteerd en waar data ontbreekt.',
+  },
+
   history: {
-    title: 'Laatste imports',
+    title: 'Geïmporteerde bestanden',
     empty: 'Nog geen imports.',
-    columns: { started: 'Gestart', file: 'Bestand', status: 'Status', rows: 'Rijen', period: 'Periode' },
+    columns: {
+      started: 'Datum', file: 'Bestand', status: 'Status', rows: 'Rijen', newMeters: 'Nieuwe meters', period: 'Periode',
+    },
     status: { running: 'bezig', succeeded: 'geslaagd', failed: 'mislukt' },
+    reason: (message: string) => `Reden: ${message}`,
+    noReason: 'Reden onbekend.',
+  },
+
+  dataQuality: {
+    title: 'Ontbrekende data',
+    intro: 'Per meter tussen de eerste en de laatste meting in de gekozen periode.',
+    from: 'Van',
+    to: 'Tot en met',
+    allComplete: (meters: number) => `Alle ${meters} meters zijn compleet in deze periode.`,
+    someMissing: (withGaps: number, meters: number, duration: string) =>
+      `${withGaps} van de ${meters} meters ${withGaps === 1 ? 'mist' : 'missen'} data, samen ${duration}. Vraag voor ${withGaps === 1 ? 'deze periode' : 'deze periodes'} zo nodig een nieuwe export aan bij de netbeheerder.`,
+    noData: 'Er zijn geen metingen in deze periode.',
+    gap: (range: string, duration: string) => `${range} (${duration})`,
+    showAll: 'Toon alle meters',
+    columns: {
+      meter: 'Meter', participant: 'Deelnemer', first: 'Eerste meting', last: 'Laatste meting',
+      completeness: 'Compleet', missing: 'Ontbreekt',
+    },
+    unlinked: 'niet gekoppeld',
   },
 
   errors: {
     unreachable: 'De Frontend API is niet bereikbaar. Draait de dev container?',
-    noDemoAccount: 'Geen demo-account ingesteld: vul VITE_DEMO_EMAIL en VITE_DEMO_PASSWORD in .env.local in.',
-    loginFailed: 'Inloggen met het demo-account is mislukt. Controleer VITE_DEMO_EMAIL en VITE_DEMO_PASSWORD.',
+    sessionEnded: 'Je sessie is verlopen. Log opnieuw in.',
     generic: (status: number) => `Er ging iets mis (HTTP ${status}).`,
   },
 } as const

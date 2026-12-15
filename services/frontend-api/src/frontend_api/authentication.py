@@ -78,6 +78,38 @@ def verify_password(password_hash: str | None, password: str) -> bool:
         return False
 
 
+class LoginLimiter:
+    """Counts failed logins per key (e-mail address or user id) in memory. After
+    MAX_LOGIN_FAILURES within LOGIN_LOCK_MINUTES further attempts get 429, so passwords
+    cannot be guessed quickly. Per API process; enough for one server."""
+
+    def __init__(self):
+        self._failures: dict[str, list[datetime]] = {}
+
+    def _recent(self, key: str) -> list[datetime]:
+        window = datetime.now(UTC) - timedelta(minutes=config.LOGIN_LOCK_MINUTES)
+        recent = [t for t in self._failures.get(key, []) if t > window]
+        self._failures[key] = recent
+        return recent
+
+    def check(self, key: str) -> None:
+        if len(self._recent(key)) >= config.MAX_LOGIN_FAILURES:
+            raise HTTPException(status.HTTP_429_TOO_MANY_REQUESTS,
+                                "Too many failed attempts, try again later")
+
+    def failed(self, key: str) -> None:
+        self._recent(key).append(datetime.now(UTC))
+
+    def succeeded(self, key: str) -> None:
+        self._failures.pop(key, None)
+
+    def reset(self) -> None:
+        self._failures.clear()
+
+
+login_limiter = LoginLimiter()
+
+
 # ---------- Tokens ----------
 
 

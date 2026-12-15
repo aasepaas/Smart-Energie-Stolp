@@ -39,6 +39,29 @@ export function formatTime(ts: string): string {
   return new Date(ts).toLocaleTimeString('nl-NL', { timeZone: TIME_ZONE, hour: '2-digit', minute: '2-digit' })
 }
 
+/** A number of quarter hours as "45 min", "3 uur", "2 uur 15 min" or "1 dag 4 uur". */
+export function formatDuration(quarters: number): string {
+  const minutes = quarters * 15
+  const days = Math.floor(minutes / 1440)
+  const hours = Math.floor((minutes % 1440) / 60)
+  const rest = minutes % 60
+  const parts = [
+    days ? `${days} ${days === 1 ? 'dag' : 'dagen'}` : '',
+    hours ? `${hours} uur` : '',
+    rest && !days ? `${rest} min` : '',
+  ].filter(Boolean)
+  return parts.join(' ') || '0 min'
+}
+
+/** A period between two moments: "wo 8 apr 10:00 – 13:00", or with both days when it
+ * crosses midnight: "wo 8 apr 22:00 – do 9 apr 01:00". */
+export function formatTimeRange(start: string, end: string): string {
+  const sameDay = localDate(new Date(start)) === localDate(new Date(Date.parse(end) - 1))
+  return sameDay
+    ? `${formatDay(start, true)} ${formatTime(start)} – ${formatTime(end)}`
+    : `${formatDay(start, true)} ${formatTime(start)} – ${formatDay(end, true)} ${formatTime(end)}`
+}
+
 /** A yyyy-mm-dd day as "zo 12 apr". */
 export function formatDate(day: string, withWeekday = true): string {
   return formatDay(`${day}T12:00:00Z`, withWeekday)

@@ -1,44 +1,49 @@
-// Layout of the participant area: its own tabs, the logged in participant, and in the
-// demo a bar to choose which day it is. Without a login it sends you to /login.
+// Layout of the participant area: its own tabs, and in the demo a bar to choose which day
+// it is. A participant sees their own data. An administrator can look along with a
+// participant ("?als=<id>" from the admin area): read only, they cannot react to advice.
 
 import { useEffect, useMemo, useState } from 'react'
-import { Navigate, NavLink, Outlet, useNavigate, useSearchParams } from 'react-router'
+import { Link, NavLink, Outlet, useNavigate, useSearchParams } from 'react-router'
 import { api } from '../api/client'
 import type { Participant } from '../api/types'
+import { useAuth } from '../auth/AuthProvider'
+import { isAdmin } from '../auth/roles'
 import { errorText } from '../errors'
 import { FORECAST_TIME, shortName } from '../features/participant-view/summary'
 import { addDays } from '../format'
 import { texts } from '../texts'
-import { loadSession, ParticipantContext, saveParticipantToken, saveSession } from './session'
+import { loadPreview, ParticipantContext, savePreview } from './session'
 import { ThemeToggle } from './ThemeToggle'
 import { useLatestImport } from './useLatestImport'
 
 export function ParticipantLayout() {
   const t = texts.participantNav
+  const { user, logout } = useAuth()
   const navigate = useNavigate()
   const [params, setParams] = useSearchParams()
-  const [participantId, setParticipantId] = useState<string | null>(() => params.get('als') ?? loadSession())
+  const preview = isAdmin(user?.role)
+  const [previewId, setPreviewId] = useState<string | null>(() => params.get('als') ?? loadPreview())
   const [participants, setParticipants] = useState<Participant[] | null>(null)
   const [today, setToday] = useState<string | null>(null)
   const [error, setError] = useState<string | null>(null)
   const { initialPeriod } = useLatestImport()
 
-  // "?als=<id>" (from the admin area) logs in as that participant
+  // "?als=<id>" from the admin area: remember which participant the administrator views
   useEffect(() => {
     const as = params.get('als')
     if (as) {
-      saveSession(as)
-      saveParticipantToken(null) // an administrator looking along: no reactions
-
-      setParticipantId(as)
+      savePreview(as)
+      setPreviewId(as)
       setParams({}, { replace: true })
     }
   }, [params, setParams])
 
   useEffect(() => {
+    // a participant only gets their own row back (row-level security)
     api.participants().then(setParticipants, (err) => setError(errorText(err)))
   }, [])
 
+  const participantId = preview ? previewId : user?.participant_id
   const participant = useMemo(
     () => participants?.find((p) => p.id === participantId) ?? null,
     [participants, participantId],
@@ -56,11 +61,9 @@ export function ParticipantLayout() {
     )
   }, [participant, initialPeriod, today])
 
-  if (!participantId) return <Navigate to="/login" replace />
-
-  function logout() {
-    saveSession(null)
-    saveParticipantToken(null)
+  async function leave() {
+    savePreview(null)
+    await logout()
     navigate('/login')
   }
 
@@ -76,10 +79,17 @@ export function ParticipantLayout() {
         </nav>
         <span className="top-bar-end">
           {participant && <span className="who">{shortName(participant.name)}</span>}
+          {!preview && <Link to="/wachtwoord">{t.changePassword}</Link>}
           <ThemeToggle />
-          <button type="button" className="link-button" onClick={logout}>{t.logout}</button>
+          <button type="button" className="link-button" onClick={leave}>{t.logout}</button>
         </span>
       </header>
+
+      {preview && participant && (
+        <p className="made-at">
+          {t.preview(shortName(participant.name))} <Link to="/beheer/deelnemers">{t.backToAdmin}</Link>
+        </p>
+      )}
 
       {today && (
         <div className="demo-bar">
@@ -95,7 +105,7 @@ export function ParticipantLayout() {
       {error && <p className="banner" role="alert">{error}</p>}
       {participants && !participant && <p>{texts.participantPage.notFound}</p>}
       {participant && today ? (
-        <ParticipantContext.Provider value={{ participant, today, setToday }}>
+        <ParticipantContext.Provider value={{ participant, today, setToday, canRespond: user?.role === 'participant' }}>
           <div className="participant-screen">
             <Outlet />
           </div>

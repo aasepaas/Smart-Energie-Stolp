@@ -20,6 +20,7 @@ export function ImportHistory({ imports }: { imports: ImportRecord[] }) {
                 <th scope="col">{columns.file}</th>
                 <th scope="col">{columns.status}</th>
                 <th scope="col" className="number">{columns.rows}</th>
+                <th scope="col" className="number">{columns.newMeters}</th>
                 <th scope="col">{columns.period}</th>
               </tr>
             </thead>
@@ -28,10 +29,16 @@ export function ImportHistory({ imports }: { imports: ImportRecord[] }) {
                 <tr key={record.id}>
                   <td>{formatDateTime(record.started_at)}</td>
                   <td className="file-name">{record.file_name}</td>
-                  <td>
+                  <td className={record.status === 'failed' ? 'wrap' : undefined}>
                     <span className={`badge badge-${record.status}`}>{texts.history.status[record.status]}</span>
+                    {record.status === 'failed' && (
+                      <div className="reason">
+                        {record.error_message ? texts.history.reason(record.error_message) : texts.history.noReason}
+                      </div>
+                    )}
                   </td>
                   <td className="number">{record.row_count?.toLocaleString('nl-NL') ?? '–'}</td>
+                  <td className="number">{record.new_meter_count ?? '–'}</td>
                   <td>{period(record)}</td>
                 </tr>
               ))}

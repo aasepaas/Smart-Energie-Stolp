@@ -41,7 +41,9 @@ Every request is one transaction that commits before the response is sent (`Depe
 | Access token (JWT, HS256) | 15 minutes (`ACCESS_TOKEN_MINUTES`) | In the web app's memory, sent as `Authorization: Bearer <token>` |
 | Refresh token (JWT, HS256) | 7 days (`REFRESH_TOKEN_HOURS`) | HttpOnly cookie `ses_refresh`, `SameSite=Strict`, path `/v1/auth` |
 
-Logging in calls the database function `auth_user_by_email` (no role can read `password_hash`) and checks the Argon2 hash in the API. A refresh loads the account again, so a changed role or a deleted account takes effect within one access token lifetime. Logout removes the cookie; an access token stays valid until it expires.
+Logging in calls the database function `auth_user_by_email` (no role can read `password_hash`) and checks the Argon2 hash in the API. After 5 failed logins for one address (`MAX_LOGIN_FAILURES`) further attempts get `429` for 15 minutes (`LOGIN_LOCK_MINUTES`, kept in memory per API process). A refresh loads the account again by id, so a changed role, e-mail address or a deleted account takes effect within one access token lifetime. Logout removes the cookie; an access token stays valid until it expires.
+
+Passwords: an account created or reset by an administrator gets a temporary password (`must_change_password`); the login response says so and the web app asks for a new one first. Every user changes their own password with `POST /auth/password` (current and new password), through the database functions `auth_user_by_id` and `set_own_password` (migration `0006`), so no role needs `UPDATE` on `password_hash`.
 
 ## Endpoints
 
@@ -52,7 +54,8 @@ All endpoints are under `/v1`. Interactive documentation: `/docs`. P = participa
 | POST | `/auth/login` | – | – | – | – | Email and password → access token and refresh cookie |
 | POST | `/auth/refresh` | – | – | – | – | New access token from the refresh cookie |
 | POST | `/auth/logout` | – | – | – | – | Removes the refresh cookie |
-| GET | `/auth/me` | ✓ | ✓ | ✓ | ✓ | The logged in user |
+| GET | `/auth/me` | ✓ | ✓ | ✓ | ✓ | The logged in user (e-mail, role, participant, whether the password must change) |
+| POST | `/auth/password` | ✓ | ✓ | ✓ | ✓ | Change your own password (current and new) |
 | GET | `/simultaneity?start&end&bucket` | ✓ | ✓ | ✓ | ✓ | Community simultaneity with totals for the period |
 | GET | `/prices?start&end` | ✓ | ✓ | ✓ | ✓ | Dynamic day-ahead prices |
 | GET | `/forecasts/latest-day` | own | | ✓ | ✓ | Local day of the most recent forecast ("the coming forecast") |
@@ -72,6 +75,7 @@ All endpoints are under `/v1`. Interactive documentation: `/docs`. P = participa
 | PUT | `/meters/{meter_reference}/participant` | | | ✓ | ✓ | Link a meter to a participant (or unlink with `null`) |
 | POST | `/uploads?validate_only` | | | ✓ | ✓ | Upload a CSV export (multipart, field `file`) |
 | GET | `/uploads`, `/uploads/{id}` | | | ✓ | ✓ | Imports with status and result (`import_log`) |
+| GET | `/data-quality?start&end` | | | ✓ | ✓ | Per meter: completeness between its first and last reading, and the gaps (missing quarters merged into periods) |
 | GET | `/settings` | | | ✓ | ✓ | System settings |
 | PUT | `/settings/{key}` | | | ✓ | ✓ | Create or replace a setting (any JSON value) |
 | GET | `/users` | | | ✓ | ✓ | Accounts (never the password hash) |

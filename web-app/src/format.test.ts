@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { formatKwh, formatKwhPlain, formatPercent, isValidPeriod, lastDays, periodOf, periodRange } from './format'
+import { formatDuration, formatKwh, formatKwhPlain, formatPercent, formatTimeRange, isValidPeriod, lastDays, periodOf, periodRange } from './format'
 
 describe('periodRange', () => {
   it('runs from Dutch midnight to the midnight after the last day', () => {
@@ -49,5 +49,22 @@ describe('formatting', () => {
     expect(formatKwh(8.5)).toBe('8,5 kWh')
     expect(formatKwhPlain(6.876)).toBe('6,9 kWh')
     expect(formatKwhPlain(38.4)).toBe('38 kWh')
+  })
+})
+
+describe('durations and time ranges', () => {
+  it('writes a number of quarters as a duration', () => {
+    expect(formatDuration(1)).toBe('15 min')
+    expect(formatDuration(12)).toBe('3 uur')
+    expect(formatDuration(9)).toBe('2 uur 15 min')
+    expect(formatDuration(96 + 16)).toBe('1 dag 4 uur')
+  })
+
+  it('names a period, with both days when it crosses midnight', () => {
+    // 8 April 2026 is a Wednesday, summer time (UTC + 2)
+    expect(formatTimeRange('2026-04-08T08:00:00Z', '2026-04-08T11:00:00Z')).toBe('wo 8 apr 10:00 – 13:00')
+    expect(formatTimeRange('2026-04-08T20:00:00Z', '2026-04-08T23:00:00Z')).toBe('wo 8 apr 22:00 – do 9 apr 01:00')
+    // ending exactly at midnight stays on the same day
+    expect(formatTimeRange('2026-04-08T20:00:00Z', '2026-04-08T22:00:00Z')).toBe('wo 8 apr 22:00 – 00:00')
   })
 })

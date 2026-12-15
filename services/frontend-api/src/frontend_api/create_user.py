@@ -42,9 +42,10 @@ def main(argv: list[str] | None = None) -> int:
     try:
         with psycopg.connect(config.DATABASE_URL) as conn, conn.cursor(row_factory=dict_row) as cur:
             cur.execute("SET ROLE web_admin")
+            # the operator chooses the password, so it is not temporary
             row = query_builder.create_user(
                 Session(cur), user.email, authentication.hash_password(user.password),
-                user.role, user.participant_id,
+                user.role, user.participant_id, must_change_password=False,
             )
     except psycopg.errors.UniqueViolation:
         print(f"An account for {user.email} already exists", file=sys.stderr)

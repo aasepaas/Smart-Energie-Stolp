@@ -38,8 +38,15 @@ class LoginRequest(BaseModel):
 
 class CurrentUser(BaseModel):
     id: UUID
+    email: str
     role: Role
     participant_id: UUID | None
+    must_change_password: bool  # a temporary password: change it before anything else
+
+
+class PasswordChange(BaseModel):
+    current_password: Annotated[str, Field(max_length=128)]
+    new_password: NewPassword
 
 
 class TokenResponse(BaseModel):
@@ -270,6 +277,7 @@ class User(BaseModel):
     email: str
     role: Role
     participant_id: UUID | None
+    must_change_password: bool
 
 
 class NewUser(BaseModel):
@@ -277,6 +285,7 @@ class NewUser(BaseModel):
     password: NewPassword
     role: Role
     participant_id: UUID | None = None
+    must_change_password: bool = True  # an administrator hands out a temporary password
 
     _email = field_validator("email")(_normalise_email)
 
@@ -287,18 +296,21 @@ class NewUser(BaseModel):
 
 
 class UserUpdate(BaseModel):
-    """Send only the fields that change. participant_id null unlinks the account."""
+    """Send only the fields that change. participant_id null unlinks the account.
+    A new password from an administrator is temporary: must_change_password becomes
+    true unless it is sent as false."""
 
     email: Email | None = None
     password: NewPassword | None = None
     role: Role | None = None
     participant_id: UUID | None = None
+    must_change_password: bool | None = None
 
     _email = field_validator("email")(_normalise_email)
 
     @model_validator(mode="after")
     def no_null_values(self):
-        for name in ("email", "password", "role"):
+        for name in ("email", "password", "role", "must_change_password"):
             if name in self.model_fields_set and getattr(self, name) is None:
                 raise ValueError(f"{name} cannot be empty")
         return self
@@ -335,3 +347,24 @@ class SavingsResponse(BaseModel):
     participant: Savings | None  # None for a viewer, or an administrator without participant_id
     community: Savings
     quarters_without_price: int  # shared quarters left out because no price is known
+
+
+# ---------- Data quality ----------
+
+
+class Gap(BaseModel):
+    start: datetime  # first missing quarter
+    end: datetime  # end of the last missing quarter
+    quarters: int
+
+
+class MeterQuality(BaseModel):
+    meter_reference: str
+    participant_name: str | None
+    first_reading: datetime
+    last_reading: datetime
+    expected_quarters: int  # between the first and last reading
+    present_quarters: int
+    missing_quarters: int
+    completeness: float  # present / expected
+    gaps: list[Gap]

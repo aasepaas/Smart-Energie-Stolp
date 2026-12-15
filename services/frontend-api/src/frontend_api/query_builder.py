@@ -50,16 +50,27 @@ def _update(table: str, fields: Mapping[str, Any], key_column: str, key: Any,
 # ---------- Accounts and login ----------
 
 
+ACCOUNT_COLUMNS = ("user_id, email, password_hash, user_role::text AS role, participant_id, "
+                   "must_change_password")
+
+
 def account_by_email(db: Session, email: str) -> dict | None:
     """Account with password hash, through the SECURITY DEFINER function (login only)."""
-    return db.one(
-        "SELECT user_id, password_hash, user_role::text AS role, participant_id "
-        "FROM auth_user_by_email(%s)",
-        [email],
-    )
+    return db.one(f"SELECT {ACCOUNT_COLUMNS} FROM auth_user_by_email(%s)", [email])
 
 
-USER_COLUMNS = "id, email, role::text AS role, participant_id"
+def account_by_id(db: Session, user_id: UUID) -> dict | None:
+    """Account with password hash by id (for changing your own password)."""
+    return db.one(f"SELECT {ACCOUNT_COLUMNS} FROM auth_user_by_id(%s)", [user_id])
+
+
+def set_own_password(db: Session, user_id: UUID, password_hash: str) -> bool:
+    """Stores a new hash and clears must_change_password (SECURITY DEFINER function)."""
+    row = db.one("SELECT set_own_password(%s, %s) AS done", [user_id, password_hash])
+    return bool(row and row["done"])
+
+
+USER_COLUMNS = "id, email, role::text AS role, participant_id, must_change_password"
 
 
 def list_users(db: Session) -> list[dict]:
@@ -71,11 +82,11 @@ def get_user(db: Session, user_id: UUID) -> dict | None:
 
 
 def create_user(db: Session, email: str, password_hash: str, role: str,
-                participant_id: UUID | None) -> dict:
+                participant_id: UUID | None, must_change_password: bool = False) -> dict:
     return db.one(
-        "INSERT INTO users (email, password_hash, role, participant_id) "
-        f"VALUES (%s, %s, %s, %s) RETURNING {USER_COLUMNS}",
-        [email, password_hash, role, participant_id],
+        "INSERT INTO users (email, password_hash, role, participant_id, must_change_password) "
+        f"VALUES (%s, %s, %s, %s, %s) RETURNING {USER_COLUMNS}",
+        [email, password_hash, role, participant_id, must_change_password],
     )
 
 
@@ -393,4 +404,48 @@ def participant_savings(db: Session, start: datetime, end: datetime, participant
         "SELECT coalesce(sum(kwh), 0) AS shared_kwh, "
         "       coalesce(sum(kwh * (price + %(surcharge)s)), 0) AS cost_dynamic_eur FROM share",
         {"start": start, "end": end, "participant_id": participant_id, "surcharge": surcharge},
+    )
+
+
+# ---------- Data quality ----------
+
+
+def meter_completeness(db: Session, start: datetime, end: datetime) -> list[dict]:
+    """Per meter with readings in [start, end): first and last reading, quarters present
+    and quarters expected between them (a meter that starts later or stops earlier, like
+    a meter switch, is not counted as missing outside its own range)."""
+    return db.all(
+        "SELECT r.meter_reference, p.name AS participant_name, "
+        "       min(r.ts) AS first_reading, max(r.ts) AS last_reading, count(*) AS present_quarters, "
+        "       (extract(epoch FROM max(r.ts) - min(r.ts)) / 900)::int + 1 AS expected_quarters "
+        "FROM readings r JOIN meters m ON m.meter_reference = r.meter_reference "
+        "LEFT JOIN participants p ON p.id = m.participant_id "
+        "WHERE r.ts >= %(start)s AND r.ts < %(end)s "
+        "GROUP BY r.meter_reference, p.name ORDER BY r.meter_reference",
+        {"start": start, "end": end},
+    )
+
+
+def meter_gaps(db: Session, start: datetime, end: datetime) -> list[dict]:
+    """Missing quarters per meter between its first and last reading in [start, end),
+    merged into gaps ("gaps and islands"). Timestamps are UTC, so summer time changes
+    cause no false gaps."""
+    return db.all(
+        "WITH bounds AS ("
+        "  SELECT meter_reference, min(ts) AS first, max(ts) AS last FROM readings "
+        "  WHERE ts >= %(start)s AND ts < %(end)s GROUP BY meter_reference"
+        "), missing AS ("
+        "  SELECT b.meter_reference, q AS ts "
+        "  FROM bounds b CROSS JOIN LATERAL generate_series(b.first, b.last, interval '15 minutes') q "
+        "  LEFT JOIN readings r ON r.meter_reference = b.meter_reference AND r.ts = q "
+        "  WHERE r.ts IS NULL"
+        ") "
+        "SELECT meter_reference, min(ts) AS gap_start, max(ts) + interval '15 minutes' AS gap_end, "
+        "       count(*) AS quarters "
+        "FROM (SELECT meter_reference, ts, "
+        "             ts - row_number() OVER (PARTITION BY meter_reference ORDER BY ts) "
+        "                  * interval '15 minutes' AS island "
+        "      FROM missing) g "
+        "GROUP BY meter_reference, island ORDER BY meter_reference, gap_start",
+        {"start": start, "end": end},
     )

@@ -166,3 +166,39 @@ export interface CommunityForecastBucket {
   surplus_kwh: number
   participant_count: number
 }
+
+export interface Gap {
+  start: string // first missing quarter
+  end: string // end of the last missing quarter
+  quarters: number
+}
+
+export interface MeterQuality {
+  meter_reference: string
+  participant_name: string | null
+  first_reading: string
+  last_reading: string
+  expected_quarters: number
+  present_quarters: number
+  missing_quarters: number
+  completeness: number
+  gaps: Gap[]
+}
+
+export type Role = 'participant' | 'viewer' | 'administrator' | 'superadmin'
+
+export interface UserAccount {
+  id: string
+  email: string
+  role: Role
+  participant_id: string | null
+  must_change_password: boolean
+}
+
+export interface NewUserAccount {
+  email: string
+  password: string
+  role: Role
+  participant_id: string | null
+  must_change_password?: boolean
+}
