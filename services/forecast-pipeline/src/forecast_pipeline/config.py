@@ -33,7 +33,7 @@ class Settings:
 
     # Optimizer and ranker
     surplus_quantile: str = "p10"     # feed-in for the surplus: p10 (cautious, as in C4) or p50
-    price_weight: float = 1.0         # kWh of shared energy that a saving of 1 euro is worth
+    price_weight: float = 0.5         # kWh of shared energy that a saving of 1 euro is worth
     impact_high_kwh: float = 3.0      # expected shared kWh from which an advice is 'high'
     impact_medium_kwh: float = 1.0    # and from which it is 'medium'; below that 'low'
 
