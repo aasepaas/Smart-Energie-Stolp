@@ -1,0 +1,147 @@
+"""A forecast run from model to stored forecasts, with a local MLflow and a fake Backend API."""
+
+import json
+from datetime import date, datetime
+from urllib.error import URLError
+
+import pandas as pd
+import pytest
+
+from conftest import PARTICIPANT_A, PARTICIPANT_B, register_model
+from forecast_pipeline import __main__ as cli
+from forecast_pipeline import forecaster, scheduler
+from forecast_pipeline.model_loader import NoProductionModel
+from forecast_pipeline.scheduler import ZONE, run_forecast_run
+from ses_common import weather
+from ses_common.features import WeatherError
+from ses_common.forecast_model import OUTPUT_COLUMNS
+
+DAY = date(2026, 6, 15)
+
+
+def test_forecast_is_stored_per_participant(settings, production_model, make_backend):
+    backend, client = make_backend({"KV01": PARTICIPANT_A, "KV02": PARTICIPANT_A,
+                                    "GV01": PARTICIPANT_B})
+    run = run_forecast_run(settings, day=DAY, backend=client)
+
+    rows = backend.forecasts
+    assert len(rows) == 2 * 96 == run.summary["rows_written"]
+    assert {r["participant_id"] for r in rows} == {PARTICIPANT_A, PARTICIPANT_B}
+    assert {r["model_version"] for r in rows} == {"ses-forecast/1"}
+    assert {r["run_date"] for r in rows} == {datetime.now(ZONE).date().isoformat()}
+    for r in rows:
+        assert 0 <= r["to_grid_p10"] <= r["to_grid_p50"] <= r["to_grid_p90"]
+        assert 0 <= r["from_grid_p10"] <= r["from_grid_p50"] <= r["from_grid_p90"]
+
+    # Participant A has two meters: its forecast is the sum of both
+    first = run.per_meter[run.per_meter["ts"] == run.per_meter["ts"].min()].set_index("meter_reference")
+    row = next(r for r in rows if r["participant_id"] == PARTICIPANT_A
+               and pd.Timestamp(r["ts"]) == run.per_meter["ts"].min())
+    assert row["from_grid_p50"] == pytest.approx(
+        first.loc["KV01", "from_grid_p50"] + first.loc["KV02", "from_grid_p50"], abs=0.001)
+
+
+def test_forecast_covers_the_whole_local_day(settings, production_model, make_backend):
+    _, client = make_backend({"KV01": PARTICIPANT_A})
+    run = run_forecast_run(settings, day=DAY, store=False, backend=client)
+    local = run.per_meter["ts"].dt.tz_convert("Europe/Amsterdam")
+    assert local.min() == pd.Timestamp("2026-06-15 00:00", tz="Europe/Amsterdam")
+    assert local.max() == pd.Timestamp("2026-06-15 23:45", tz="Europe/Amsterdam")
+    assert len(run.per_meter) == 3 * 96  # every meter the model knows
+
+
+def test_daylight_saving_day_has_100_quarters(settings, production_model, make_backend):
+    backend, client = make_backend({"KV01": PARTICIPANT_A})
+    run = run_forecast_run(settings, day=date(2026, 10, 25), backend=client)
+    assert run.summary["quarters"] == 100
+    assert len(backend.forecasts) == 100
+
+
+def test_unlinked_and_new_meters_are_reported(settings, production_model, make_backend):
+    backend, client = make_backend({"KV01": PARTICIPANT_A, "KV02": None, "KV99": PARTICIPANT_B})
+    run = run_forecast_run(settings, day=DAY, backend=client)
+    # Only KV01 is linked and known to the model; KV99 is new and not in the model yet
+    assert {r["participant_id"] for r in backend.forecasts} == {PARTICIPANT_A}
+    assert run.summary["unlinked_meters"] == ["GV01", "KV02"]
+    assert run.summary["meters_not_in_model"] == ["KV99"]
+    # The community forecast still uses every meter of the model
+    assert set(run.per_meter["meter_reference"]) == {"KV01", "KV02", "GV01"}
+
+
+def test_dry_run_stores_nothing(settings, production_model, make_backend):
+    backend, client = make_backend({"KV01": PARTICIPANT_A})
+    run = run_forecast_run(settings, day=DAY, store=False, backend=client)
+    assert ("POST", "/forecasts") not in backend.requests
+    assert run.summary["rows_written"] == 0
+    assert run.summary["participants"] == 1
+
+
+def test_newly_promoted_version_is_used_on_the_next_run(settings, tmp_path, make_backend):
+    register_model(settings, tmp_path)            # version 1, production
+    register_model(settings, tmp_path)            # version 2, alias moves to it
+    _, client = make_backend({"KV01": PARTICIPANT_A})
+    run = run_forecast_run(settings, day=DAY, store=False, backend=client)
+    assert run.summary["model_version"] == "ses-forecast/2"
+
+
+def test_without_production_model_nothing_happens(settings, tmp_path, make_backend):
+    register_model(settings, tmp_path, alias=None)  # registered, but never promoted
+    backend, client = make_backend({"KV01": PARTICIPANT_A})
+    with pytest.raises(NoProductionModel):
+        run_forecast_run(settings, day=DAY, backend=client)
+    assert backend.requests == []
+
+
+def test_without_weather_nothing_is_stored(settings, production_model, make_backend, monkeypatch):
+    def offline(url, timeout=None):
+        raise URLError("no internet")
+    monkeypatch.setattr(weather, "urlopen", offline)
+    backend, client = make_backend({"KV01": PARTICIPANT_A})
+    with pytest.raises(WeatherError):
+        run_forecast_run(settings, day=DAY, backend=client)
+    assert ("POST", "/forecasts") not in backend.requests
+
+
+def test_summary_finds_the_best_surplus_window():
+    ts = pd.date_range("2026-06-15 00:00", periods=96, freq="15min", tz="Europe/Amsterdam")
+    total = pd.DataFrame({"ts": ts.tz_convert("UTC"), **{c: 0.0 for c in OUTPUT_COLUMNS}})
+    total.loc[48:55, "to_grid_p50"] = 2.0       # 12:00-14:00: 2 kWh feed-in per quarter
+    total["from_grid_p50"] = 0.5
+    total["surplus_p50"] = total["to_grid_p50"] - total["from_grid_p50"]
+    s = forecaster.summarise(total)
+    assert s["surplus_quarters"] == 8
+    assert s["best_window"] == {"start": "12:00", "end": "14:00", "surplus_p50_kwh": 12.0}
+    assert s["to_grid_p50_kwh"] == 16.0 and s["from_grid_p50_kwh"] == 48.0
+
+
+def test_no_surplus_means_no_window():
+    ts = pd.date_range("2026-12-15", periods=96, freq="15min", tz="UTC")
+    total = pd.DataFrame({"ts": ts, **{c: 0.0 for c in OUTPUT_COLUMNS}})
+    total["from_grid_p50"] = 1.0
+    total["surplus_p50"] = total["to_grid_p50"] - total["from_grid_p50"]
+    assert forecaster.summarise(total)["best_window"] is None
+
+
+# ---------- command line ----------
+
+def test_command_line_prints_summary_and_writes_csv(settings, production_model, make_backend,
+                                                    monkeypatch, tmp_path, capsys):
+    backend, client = make_backend({"KV01": PARTICIPANT_A})
+    monkeypatch.setattr(cli.Settings, "from_env", lambda: settings)
+    monkeypatch.setattr(scheduler, "BackendClient", lambda *args, **kwargs: client)
+    csv = tmp_path / "forecast.csv"
+    cli.main(["--day", "2026-06-15", "--dry-run", "--csv", str(csv)])
+
+    summary = json.loads(capsys.readouterr().out)
+    assert summary["day"] == "2026-06-15" and summary["stored"] is False
+    out = pd.read_csv(csv)
+    assert list(out.columns[:3]) == ["meter_reference", "ts", "ts_nl"]
+    assert len(out) == 3 * 96
+    assert out["ts_nl"].iloc[0] == "2026-06-15 00:00"
+
+
+def test_command_line_fails_without_production_model(settings, monkeypatch):
+    monkeypatch.setattr(cli.Settings, "from_env", lambda: settings)
+    with pytest.raises(SystemExit) as exc:
+        cli.main(["--day", "2026-06-15"])
+    assert exc.value.code == 1

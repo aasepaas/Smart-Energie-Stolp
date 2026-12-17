@@ -38,6 +38,7 @@ psql -c '\dt'                             # alle tabellen
 | `frontend-api` | Frontend API with `--reload` on `src/` | `http://frontend-api:8002` | `http://localhost:8002/docs` |
 | `data-processing-service` | Data processing service with `--reload` on `src/` | `http://data-processing-service:8000` | `http://localhost:8000/docs` |
 | `training-pipeline` | Ingest and training pipeline with `--reload` on `src/` and `packages/ses-common/src` | `http://training-pipeline:8003` | `http://localhost:8003/docs` |
+| `forecast-pipeline` | Forecast pipeline, runs every evening at `RUN_TIME` (no HTTP server; restart after a code change) | | |
 
 - Database en gebruiker heten `ses` (wachtwoord `ses`), alleen voor lokaal gebruik. `DATABASE_URL`, de `PG*`-variabelen en `MLFLOW_TRACKING_URI` staan klaar, dus `psql` werkt zonder argumenten.
 - De werkcontainer wacht tot de database healthy is.

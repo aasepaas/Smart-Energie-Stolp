@@ -52,11 +52,11 @@ def add_calendar(df: pd.DataFrame) -> pd.DataFrame:
 
     local = df["ts"].dt.tz_convert(TZ)
     df["quarter_of_day"] = local.dt.hour * 4 + local.dt.minute // 15  # 0..95
-    df["weekday"] = local.dt.dayofweek                                  # 0 = Monday
+    df["weekday"] = local.dt.day_of_week                                 # 0 = Monday
     df["is_weekend"] = (df["weekday"] >= 5).astype("int8")
     # No "month": a tree model cannot estimate for months it never saw.
     # Day of the year on a circle, so 31 December and 1 January are close together.
-    doy = local.dt.dayofyear
+    doy = local.dt.day_of_year
     df["doy_sin"] = np.sin(2 * np.pi * doy / 365.25)
     df["doy_cos"] = np.cos(2 * np.pi * doy / 365.25)
     nl = holidays.Netherlands(years=range(local.dt.year.min(), local.dt.year.max() + 1))

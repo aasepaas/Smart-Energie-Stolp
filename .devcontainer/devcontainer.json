@@ -2,7 +2,7 @@
   "name": "Smart Energie Stolp",
   "dockerComposeFile": "compose.yaml",
   "service": "dev",
-  "runServices": ["dev", "db", "mlflow", "backend-api", "frontend-api", "data-processing-service", "training-pipeline"],
+  "runServices": ["dev", "db", "mlflow", "backend-api", "frontend-api", "data-processing-service", "training-pipeline", "forecast-pipeline"],
   "workspaceFolder": "/workspaces/${localWorkspaceFolderBasename}",
   "shutdownAction": "stopCompose",
   "features": {

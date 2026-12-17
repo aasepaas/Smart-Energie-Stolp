@@ -144,7 +144,7 @@ Consequences:
 | Backend API | API endpoints (routers), authentication (service token), query builder, query executor |
 | Data processing service | `import_endpoint`, `import_orchestrator`, `csv_parser`, `validator`, `meter_linker`, `simultaneity_calculator`, `backend_client`, `training_notifier` |
 | Ingest and training pipeline | `training_orchestrator`, `effect_measurement`, `feature_builder`, `model_trainer`, `model_evaluator`; backend client and weather client from `ses-common` |
-| Forecast pipeline | `scheduler`, `price_client`, `weather_client`, `model_loader`, `forecaster`, `optimizer`, `ranker`, `backend_client` |
+| Forecast pipeline | `scheduler`, `price_client`, `weather_client`, `model_loader`, `forecaster`, `optimizer`, `ranker`; backend client and weather from `ses-common` |
 
 ### Database
 
@@ -183,7 +183,7 @@ Design: [`database/erd/ses-database.dbml`](database/erd/ses-database.dbml). Sche
 | Web app | Not started (README only) |
 | Model registry | Working: own image (`model-registry/`), healthcheck, starts with the dev container |
 | Training pipeline | Working: effect measurement, feature builder, model trainer, model evaluator, `POST /training-runs`; not yet triggered by the Data processing service (training notifier still to do) |
-| Forecast pipeline | Not started (README and weather client only) |
+| Forecast pipeline | Working: scheduler (every evening at 20:00), weather client, model loader (`production` alias) and forecaster, forecasts stored per participant; price client, optimizer and ranker still to do |
 | `packages/ses-common` | Backend client, weather, features and forecast model; `db.py`, `schemas.py`, `timeutils.py` still to do |
 
 Sprint 1 focus: database, Backend API, model registry (possibly with a simulated model) and a simple forecast pipeline.
