@@ -4,8 +4,11 @@
     list_readings          GET   /readings?start&end          fetched in chunks
     list_forecasts         GET   /forecasts?start&end&run_date
     list_advice            GET   /advice?start_date&end_date
+    list_appliances        GET   /appliances
     record_advice_effects  PATCH /advice/effects              in batches of 10,000
     add_forecasts          POST  /forecasts                   in batches of 10,000
+    upsert_energy_prices   PUT   /energy-prices               in batches of 10,000
+    replace_advice         PUT   /advice                      the advice of one day
 
 Address and token are passed in by the service, which reads them from its config.py.
 """
@@ -97,6 +100,10 @@ class BackendClient:
         return self._request("GET", "/advice", params={"start_date": start_date.isoformat(),
                                                        "end_date": end_date.isoformat()})
 
+    def list_appliances(self) -> list[dict]:
+        """Flexible appliances per participant with their comfort window (optimizer input)."""
+        return self._request("GET", "/appliances")
+
     # ---------- writing ----------
 
     def _in_batches(self, method: str, path: str, rows: Iterable[dict]) -> int:
@@ -113,3 +120,13 @@ class BackendClient:
     def add_forecasts(self, rows: Iterable[dict]) -> int:
         """Returns the number of new rows (a forecast that already exists is kept)."""
         return self._in_batches("POST", "/forecasts", rows)
+
+    def upsert_energy_prices(self, rows: Iterable[dict]) -> int:
+        """rows: [{"ts", "price_eur_per_kwh"}]; an existing price for a quarter is overwritten."""
+        return self._in_batches("PUT", "/energy-prices", rows)
+
+    def replace_advice(self, advice_date: date, items: Iterable[dict]) -> int:
+        """The top 3 advice per participant for one day. A repeated run updates the advice
+        and keeps feedback and measured effect; returns the number of advice."""
+        return self._request("PUT", "/advice", json={"advice_date": advice_date.isoformat(),
+                                                     "items": list(items)})["count"]

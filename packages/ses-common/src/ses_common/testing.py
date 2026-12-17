@@ -82,19 +82,23 @@ def fake_readings(meters: list[str], start: str, days: int, seed: int = 1) -> pd
 class FakeBackend:
     """Fake Backend API for httpx.MockTransport.
 
-    Supports GET /meters, GET /readings, GET and POST /forecasts, GET /advice and
-    PATCH /advice/effects, with the same request and response shapes as the real API.
+    Supports GET /meters, GET /readings, GET and POST /forecasts, GET /appliances,
+    PUT /energy-prices, GET and PUT /advice and PATCH /advice/effects, with the same
+    request and response shapes as the real API.
     """
 
     def __init__(self, token: str, readings: pd.DataFrame | None = None,
                  meters: list[dict] | None = None, advice: list[dict] | None = None,
-                 forecasts: list[dict] | None = None):
+                 forecasts: list[dict] | None = None, appliances: list[dict] | None = None):
         self.token = token
         self.readings = readings if readings is not None else pd.DataFrame(
             columns=["meter_reference", "ts", "to_grid_kwh", "from_grid_kwh"])
         self.meters = meters or []
         self.advice = advice or []
         self.forecasts = forecasts or []
+        self.appliances = appliances or []
+        self.prices: dict[str, dict] = {}          # PUT /energy-prices, by ts
+        self.advice_days: list[dict] = []          # every PUT /advice body
         self.requests: list[tuple[str, str]] = []
         self.transport = httpx.MockTransport(self.handle)
 
@@ -122,6 +126,16 @@ class FakeBackend:
             rows = json.loads(request.content)
             self.forecasts.extend(rows)
             return httpx.Response(201, json={"count": len(rows)})
+        if request.method == "GET" and path == "/appliances":
+            return httpx.Response(200, json=self.appliances)
+        if request.method == "PUT" and path == "/energy-prices":
+            rows = json.loads(request.content)
+            self.prices.update({r["ts"]: r for r in rows})
+            return httpx.Response(200, json={"count": len(rows)})
+        if request.method == "PUT" and path == "/advice":
+            body = json.loads(request.content)
+            self.advice_days.append(body)
+            return httpx.Response(200, json={"count": len(body["items"])})
         if request.method == "GET" and path == "/advice":
             lo, hi = params["start_date"], params["end_date"]
             return httpx.Response(200, json=[a for a in self.advice if lo <= a["advice_date"] <= hi])

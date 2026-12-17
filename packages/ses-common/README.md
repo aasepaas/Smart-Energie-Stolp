@@ -5,7 +5,7 @@ every service. Installed in the dev container by `post-create.sh` (`pip install 
 
 | Module | Content | Used by |
 | --- | --- | --- |
-| `backend_client.py` | Client for the Backend API (`/v1`): meters, readings, forecasts, advice, effects | training pipeline, later forecast pipeline and processing |
+| `backend_client.py` | Client for the Backend API (`/v1`): meters, readings, forecasts, appliances, energy prices, advice, effects | training pipeline, forecast pipeline, later processing |
 | `weather.py` | Open-Meteo weather per quarter hour (`temperature_2m`, `shortwave_radiation`), radiation shifted to the start of the quarter | via `features.py` |
 | `features.py` | Calendar, weather and meter-profile features, `quarters_of_day` | training and forecast pipeline |
 | `forecast_model.py` | The LightGBM forecast model (P10/P50/P90) as an MLflow pyfunc model: logging, loading, predicting | training and forecast pipeline |

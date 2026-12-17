@@ -3,7 +3,8 @@
 Container **Forecast pipeline** (Python, LightGBM, MLflow client). Elke avond om 20:00 voorspelt
 hij voor morgen de teruglevering en de afname van elke deelnemer, per kwartier, met P10, P50 en
 P90. Hij gebruikt daarvoor het `production`-model uit de model registry en de weersverwachting.
-De prijzen, de optimizer en de adviezen volgen later.
+Daarna haalt hij de day-ahead-prijzen op en maakt hij per deelnemer de top 3 adviezen: wanneer
+een apparaat het beste aan kan, binnen de tijden die de deelnemer heeft opgegeven.
 
 ## Componenten (C4 3.5)
 
@@ -13,13 +14,12 @@ De prijzen, de optimizer en de adviezen volgen later.
 | `model_loader.py` | Model loader | Laadt de versie met het alias `production` uit MLflow, bij elke run opnieuw. |
 | `weather_client.py` | Weather client | Weersverwachting per kwartier van Open-Meteo, met dezelfde variabelen en tijdsindeling als bij het trainen (`ses_common.weather`). |
 | `forecaster.py` | Forecaster | P10/P50/P90 per meter en kwartier, opgeteld per deelnemer en voor de gemeenschap. |
-| `ses_common.backend_client` | Backend client | Leest meters en deelnemers, en schrijft de voorspellingen (`packages/ses-common`). |
+| `price_client.py` | Price client | Day-ahead-prijzen (EPEX) per kwartier van de Energy-Charts API. |
+| `optimizer.py` | Optimizer | Zoekt voor elk flexibel apparaat het beste starttijdstip binnen zijn tijdvak. |
+| `ranker.py` | Ranker | Geeft elk advies een impact en kiest de top 3 per deelnemer. |
+| `ses_common.backend_client` | Backend client | Leest meters, deelnemers en apparaten, en schrijft voorspellingen, prijzen en adviezen (`packages/ses-common`). |
 
-Nog niet gebouwd:
-
-- `price_client`: haalt de day-ahead-prijzen op;
-- `optimizer`: plant de apparaten in;
-- `ranker`: kiest de top 3 adviezen.
+De optimizer en de ranker samen zijn de adviesgenerator.
 
 ## Een run
 
@@ -41,6 +41,12 @@ Nog niet gebouwd:
 
    Bestaat er al een voorspelling voor dezelfde deelnemer, hetzelfde kwartier en dezelfde avond,
    dan blijft die staan: de eerste run van de avond telt.
+6. **Prijzen**: de day-ahead-prijzen van morgen per kwartier, naar `PUT /v1/energy-prices`. Lukt
+   dat niet, dan gaat de run door en kijkt het advies alleen naar het overschot.
+7. **Optimizer**: elk apparaat uit `GET /v1/appliances` krijgt het beste starttijdstip binnen zijn
+   tijdvak (zie [Advies](#advies)).
+8. **Ranker**: per deelnemer de top 3, naar `PUT /v1/advice`. Draait de run nog een keer voor
+   dezelfde dag, dan wordt het advies bijgewerkt; feedback en gemeten effect blijven staan.
 
 **Meters zonder deelnemer** worden wel voorspeld en tellen mee in de samenvatting voor de
 gemeenschap, maar worden niet opgeslagen, want de database bewaart voorspellingen per deelnemer.
@@ -49,6 +55,84 @@ Koppel meters aan deelnemers met `PUT /v1/meters/{meter_reference}/participant` 
 **Over het optellen**: de som van de P50's is een goede schatting van het totaal. De som van de
 P10's is lager dan de echte P10 van het totaal, en de som van de P90's hoger, omdat niet alle meters
 tegelijk meevallen of tegenvallen. Voor een deelnemer met één meter maakt dat niets uit.
+
+## Advies
+
+Een apparaat (tabel `participant_appliances`) heeft een tijdvak, een vermogen en een looptijd.
+Bijvoorbeeld de demo-wasmachine uit `database/seed/seed_demo.py`: hij mag om 08:00 beginnen, moet om
+20:00 klaar zijn en draait 120 minuten op 2,0 kW. Dat is 2,0 × 2 = 4 kWh per run. Elke start op het
+kwartier die op tijd klaar is, is een kandidaat: hier 08:00 tot en met 18:00. Het advies wordt nooit
+een tijd buiten het tijdvak.
+
+Elke kandidaat krijgt een score:
+
+```
+score = gedeelde kWh + ADVICE_PRICE_WEIGHT x besparing in euro
+```
+
+| Deel | Betekenis |
+| --- | --- |
+| gedeelde kWh | Het deel van het verbruik dat het verwachte overschot van de gemeenschap (teruglevering min afname) kan dekken, kwartier voor kwartier. Het apparaat gebruikt zijn vermogen de hele looptijd: 2,0 kW is 0,5 kWh per kwartier. |
+| besparing | Hoeveel goedkoper dan starten op een gemiddeld moment in het tijdvak, tegen de day-ahead-prijs. |
+
+De prijs telt licht mee: met de standaardwaarde 1 is 1 euro besparing evenveel waard als 1 kWh
+gedeeld. Is er geen overschot, zoals 's nachts en vaak in de winter, dan kiest het advies het
+goedkoopste moment.
+
+**Overschot**: standaard is dat de teruglevering P10 min de afname P50 (`ADVICE_SURPLUS_QUANTILE=p10`,
+zoals in het C4-model). Dat is voorzichtig: het advies rekent alleen met zonnestroom die er vrijwel
+zeker is. Met `p50` rekent het met de verwachte teruglevering, en dan komen er meer adviezen met
+impact.
+
+**Apparaten delen het overschot.** Twee wasmachines kunnen niet allebei dezelfde kWh gebruiken. De
+optimizer plant daarom eerst het apparaat met de hoogste score. Dat haalt het overschot weg dat het
+gebruikt, en daarna worden de rest opnieuw gepland. Grote apparaten, zoals een elektrische auto,
+komen dus meestal eerst. Dit is geen exact optimum (het C4-model noemt een MILP met PuLP), maar het
+is snel, heeft geen solver nodig, en elk advies is goed uit te leggen.
+
+**Tijdvak over middernacht**: is de eindtijd vroeger dan de begintijd (een auto van 22:00 tot
+07:00), dan loopt het tijdvak door tot de volgende ochtend. Voor die ochtend is er nog geen
+voorspelling of prijs. Het overschot telt daar als 0, en een ontbrekende prijs telt als de
+gemiddelde prijs.
+
+**Ranker**: per deelnemer maximaal 3 adviezen, gesorteerd op score:
+
+- **impact**: `high` vanaf 3 kWh gedeeld, `medium` vanaf 1 kWh, anders `low` (dezelfde grenzen als
+  `seed_demo.py`);
+- **geen advies**: een apparaat dat geen overschot gebruikt en minder dan 1 cent bespaart;
+- **apparaat past niet**: een apparaat waarvan de looptijd langer is dan het tijdvak, krijgt geen
+  advies en staat in de log.
+
+Het acceptatiemodel uit het C4-model bestaat nog niet. Daarom is `acceptance_probability` leeg en
+telt de kans dat een advies wordt opgevolgd nog niet mee.
+
+**Apparaten lezen**: de optimizer leest per rij van `GET /v1/appliances`:
+
+| Veld | Gebruik |
+| --- | --- |
+| `id` | Wordt `appliance_id` van het advies, zodat de web app de naam kan tonen. |
+| `category`, `name` | Soort en naam. Een deelnemer kan meer apparaten van één soort hebben, bijvoorbeeld twee warmtepompen; elk krijgt een eigen advies. |
+| `earliest_start`, `latest_end` | Tijdvak in Nederlandse tijd. Is de eindtijd vroeger dan de begintijd, dan loopt het door tot de volgende dag. |
+| `min_run_minutes` | Eén aaneengesloten run. |
+| `power_kw` | Vermogen. De energie van een run is het vermogen maal de looptijd. |
+
+### Prijzen
+
+De Energy-Charts API van Fraunhofer ISE publiceert de day-ahead-prijzen van EPEX SPOT per
+biedzone, zonder API-sleutel:
+
+```
+GET https://api.energy-charts.info/price?bzn=NL&start=2026-12-12&end=2026-12-12
+```
+
+- **Eenheid**: het antwoord is in EUR/MWh. De pipeline slaat EUR/kWh op, zonder btw en
+  energiebelasting.
+- **Per uur**: een antwoord per uur wordt over de vier kwartieren verdeeld.
+- **Wanneer**: de prijzen voor morgen komen in de vroege middag, dus om 20:00 zijn ze er.
+- **Hoe vaak**: de publieke API staat maar een paar verzoeken per minuut toe. Eén run per avond
+  is genoeg.
+- **Licentie**: controleer de licentie voor biedzone NL op api.energy-charts.info voordat de
+  prijzen buiten het project worden getoond.
 
 ## Draaien
 
@@ -60,6 +144,8 @@ De service start automatisch met de dev-container (`forecast-pipeline` in
 # in de dev-container (de omgevingsvariabelen staan al klaar)
 python -m forecast_pipeline --dry-run                       # morgen voorspellen, niets opslaan
 python -m forecast_pipeline --dry-run --csv voorspelling.csv  # ook per meter in een CSV, met Nederlandse tijd
+python -m forecast_pipeline --dry-run --advice-csv advies.csv  # ook de adviezen in een CSV
+python -m forecast_pipeline --dry-run --verbose             # elk advies ook in de log
 python -m forecast_pipeline                                 # morgen voorspellen en opslaan
 python -m forecast_pipeline --day 2026-12-10                # een andere dag
 
@@ -83,6 +169,11 @@ Een run eindigt met een samenvatting in JSON:
 | `unlinked_meters` | Meters zonder deelnemer: voorspeld, maar niet opgeslagen. |
 | `meters_not_in_model` | Nieuwe meters: nog geen voorspelling tot de volgende training. |
 | `community` | De hele gemeenschap: teruglevering en afname (P50) in kWh, het aantal kwartieren met overschot, en het tijdvak van 2 uur met het grootste verwachte overschot (`best_window`). |
+| `prices` | Aantal kwartieren met een prijs, de laagste en hoogste prijs in EUR/kWh, en de opgeslagen rijen. `null` zonder prijzen. |
+| `advice` | Aantal apparaten, apparaten die niet in hun tijdvak passen, adviezen, deelnemers met advies, het aantal per impact, en de opgeslagen adviezen. |
+
+In `--advice-csv` staat per advies: deelnemer, rang, apparaat (id, naam en soort), tijdvak, looptijd, kWh, start en eind
+in Nederlandse tijd, impact, verwachte gedeelde kWh, kosten, besparing en score.
 
 Wat je in de log ziet:
 
@@ -92,7 +183,11 @@ Wat je in de log ziet:
 | `Loaded ses-forecast/1 (alias production, 42 meters, trained on data until ...)` | 1. Het model is geladen. |
 | `... meters are not linked to a participant; their forecast is not stored: ...` | 2. Koppel deze meters aan een deelnemer. |
 | `Weather forecast for 96 quarters at 52.08, 4.55 (temperature_2m, shortwave_radiation)` | 3. Het weer is opgehaald. |
+| `Day-ahead prices for 2026-12-10: 96 quarters, 0.052 to 0.231 EUR/kWh` | 6. De prijzen zijn opgehaald. |
+| `No day-ahead prices for ... the advice only looks at the surplus` | 6. Geen prijzen; de run gaat door. |
+| `... appliance(s) do not fit in their own window and get no advice` | 7. De looptijd is langer dan het tijdvak. |
 | `Forecast 2026-12-10 with ses-forecast/1: feed-in ... kWh, consumption ... kWh, ...` | 4–5. De voorspelling, en hoeveel rijen er zijn opgeslagen. |
+| `Advice for 2026-12-10: 12 advice for 5 participants (2 high, 4 medium, 6 low) from 9 appliances; 12 written` | 7–8. De adviezen. Met `--verbose` staat elk advies apart in de log. |
 
 ## Instellingen
 
@@ -106,6 +201,13 @@ Wat je in de log ziet:
 | `RUN_TIME` | `20:00` | Tijd van de avondrun, in Nederlandse tijd (Europe/Amsterdam) |
 | `HEARTBEAT_FILE` | `/tmp/forecast-pipeline.alive` | Bestand dat de healthcheck controleert |
 | `BACKEND_TIMEOUT` | `120` | Seconden per verzoek aan de Backend API |
+| `PRICE_API_URL` | `https://api.energy-charts.info` | Prijs-API; leeg = geen prijzen |
+| `PRICE_BIDDING_ZONE` | `NL` | Biedzone |
+| `PRICE_TIMEOUT` | `30` | Seconden per verzoek aan de prijs-API |
+| `ADVICE_SURPLUS_QUANTILE` | `p10` | Teruglevering voor het overschot: `p10` (voorzichtig) of `p50` |
+| `ADVICE_PRICE_WEIGHT` | `1.0` | Hoeveel kWh gedeeld 1 euro besparing waard is in de score |
+| `ADVICE_IMPACT_HIGH_KWH` | `3.0` | Vanaf zoveel gedeelde kWh is een advies `high` |
+| `ADVICE_IMPACT_MEDIUM_KWH` | `1.0` | Vanaf zoveel gedeelde kWh is een advies `medium` |
 
 Weerlocatie en Open-Meteo-adressen: zie `packages/ses-common/README.md`.
 
@@ -133,7 +235,13 @@ Ze dekken deze gevallen:
 - geen `production`-model;
 - geen weer;
 - de samenvatting van het overschot;
-- de command line;
+- prijzen: per kwartier en per uur, de dag met 100 kwartieren, ontbrekende prijzen en fouten;
+- optimizer: de wasmachine in het overschot en op tijd klaar, alleen het deel in het overschot,
+  zonder overschot het goedkoopste moment, apparaten die het overschot delen, een tijdvak over
+  middernacht, een apparaat dat niet past, en een rij van de Backend API;
+- ranker: de top 3 met impact, geen advies als het niets oplevert, en de acceptatiekans;
+- de hele run met adviezen, zonder prijzen, met `--dry-run` en zonder apparaten;
+- de command line, ook `--advice-csv`;
 - het avondschema: de volgende runtijd, de zomertijd, en dat een mislukte run het schema niet stopt.
 
 ## Problemen oplossen
@@ -145,12 +253,17 @@ Ze dekken deze gevallen:
 | `Weather is missing ...` of `Request to ... failed` | Open-Meteo is niet bereikbaar. Zonder weer is er geen voorspelling; probeer het later opnieuw. |
 | `rows_written: 0` en `participants: 0` | Geen enkele meter is gekoppeld aan een deelnemer (zie `unlinked_meters`). |
 | `rows_written: 0` en `participants` > 0 | `--dry-run`, of de voorspelling voor deze avond bestond al (de eerste run telt). |
+| `"advice": 0` met apparaten | Geen overschot en geen prijzen, of het advies levert niets op. Kijk naar `prices`, of probeer `ADVICE_SURPLUS_QUANTILE=p50`. |
+| `PUT /advice returned 422` | Een veld van het advies past niet bij `AdviceItem` van de Backend API, bijvoorbeeld een nieuwe soort apparaat die daar nog niet in staat. |
+| `too many requests (429)` | De prijs-API is te vaak gevraagd; wacht een minuut. |
 | `401` | Verkeerd token: controleer `SES_TOKEN_FORECAST`. |
 
 ## Bekende beperkingen
 
-- **Nog geen prijzen, planning en adviezen.** De price client, de optimizer en de ranker moeten
-  nog gebouwd worden.
+- **Geen acceptatiemodel.** De kans dat een advies wordt opgevolgd, telt nog niet mee.
+- **Gretig plannen.** De optimizer plant apparaat voor apparaat, en zoekt geen exact optimum.
+- **Eén run per apparaat per dag.** Een apparaat dat twee keer per dag draait, krijgt één advies.
+- **Groothandelsprijs.** De prijs is zonder btw, energiebelasting en opslag van de leverancier.
 - **Alleen per deelnemer opgeslagen.** Meters zonder deelnemer worden niet opgeslagen.
 - **Een tweede run op dezelfde avond verandert niets,** ook niet met een nieuwer model.
 - **Eén weerpunt.** De weersverwachting is één punt (Benthuizen) voor alle deelnemers.

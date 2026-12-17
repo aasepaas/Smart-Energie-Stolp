@@ -7,13 +7,14 @@ from urllib.error import URLError
 import pandas as pd
 import pytest
 
-from conftest import PARTICIPANT_A, PARTICIPANT_B, register_model
+from conftest import PARTICIPANT_A, PARTICIPANT_B, fake_price_api, register_model
 from forecast_pipeline import __main__ as cli
 from forecast_pipeline import forecaster, scheduler
 from forecast_pipeline.model_loader import NoProductionModel
+from forecast_pipeline.price_client import PriceClient
 from forecast_pipeline.scheduler import ZONE, run_forecast_run
 from ses_common import weather
-from ses_common.features import WeatherError
+from ses_common.features import TZ, WeatherError
 from ses_common.forecast_model import OUTPUT_COLUMNS
 
 DAY = date(2026, 6, 15)
@@ -122,6 +123,80 @@ def test_no_surplus_means_no_window():
     assert forecaster.summarise(total)["best_window"] is None
 
 
+# ---------- advice ----------
+
+# Rows like GET /v1/appliances. The washing machines use 0.5 kW for 2 hours = 1 kWh.
+APPLIANCES = [
+    {"id": "wm-a", "participant_id": PARTICIPANT_A, "category": "washing_machine",
+     "name": "Wasmachine", "power_kw": "0.50", "earliest_start": "09:00:00",
+     "latest_end": "17:00:00", "min_run_minutes": 120},
+    {"id": "car-a", "participant_id": PARTICIPANT_A, "category": "transport",
+     "name": "Elektrische auto", "power_kw": "3.70", "earliest_start": "08:00:00",
+     "latest_end": "18:00:00", "min_run_minutes": 180},
+    {"id": "wm-b", "participant_id": PARTICIPANT_B, "category": "washing_machine",
+     "name": "Wasmachine", "power_kw": "0.50", "earliest_start": "09:00:00",
+     "latest_end": "17:00:00", "min_run_minutes": 120},
+]
+
+
+def price_client(**kwargs) -> PriceClient:
+    return PriceClient("https://prices.test", transport=fake_price_api(**kwargs))
+
+
+def test_advice_is_made_within_the_comfort_window_and_stored(settings, production_model,
+                                                             make_backend):
+    settings.surplus_quantile = "p50"
+    backend, client = make_backend({"KV01": PARTICIPANT_A, "GV01": PARTICIPANT_B}, APPLIANCES)
+    run = run_forecast_run(settings, day=DAY, backend=client, prices=price_client())
+
+    assert len(backend.prices) == 96 == run.summary["prices"]["rows_written"]
+    (stored,) = backend.advice_days
+    assert stored["advice_date"] == "2026-06-15"
+    assert len(stored["items"]) == run.summary["advice"]["advice"] == len(run.advice) > 0
+    windows = {a["id"]: (a["earliest_start"][:5], a["latest_end"][:5]) for a in APPLIANCES}
+    for a in run.advice:
+        start, end = windows[a.plan.appliance.id]
+        assert f"{a.plan.start.tz_convert(TZ):%H:%M}" >= start
+        assert f"{a.plan.end.tz_convert(TZ):%H:%M}" <= end
+    ranks = {}
+    for item in stored["items"]:
+        ranks.setdefault(item["participant_id"], []).append(item["rank"])
+    assert all(r == list(range(1, len(r) + 1)) for r in ranks.values())
+    assert {item["appliance_id"] for item in stored["items"]} <= {"wm-a", "car-a", "wm-b"}
+
+
+def test_without_prices_the_advice_only_looks_at_the_surplus(settings, production_model,
+                                                             make_backend):
+    settings.surplus_quantile = "p50"
+    backend, client = make_backend({"KV01": PARTICIPANT_A}, APPLIANCES)
+    run = run_forecast_run(settings, day=DAY, backend=client, prices=price_client(status=503))
+    assert run.summary["prices"] is None
+    assert ("PUT", "/energy-prices") not in backend.requests
+    assert run.advice and all(a.plan.cost_eur is None for a in run.advice)
+
+
+def test_dry_run_stores_no_prices_and_no_advice(settings, production_model, make_backend):
+    backend, client = make_backend({"KV01": PARTICIPANT_A}, APPLIANCES)
+    run = run_forecast_run(settings, day=DAY, store=False, backend=client, prices=price_client())
+    assert ("PUT", "/energy-prices") not in backend.requests
+    assert ("PUT", "/advice") not in backend.requests
+    assert run.summary["prices"]["quarters"] == 96 and run.summary["advice"]["rows_written"] == 0
+
+
+def test_no_appliances_means_no_advice(settings, production_model, make_backend):
+    backend, client = make_backend({"KV01": PARTICIPANT_A})
+    run = run_forecast_run(settings, day=DAY, backend=client)
+    assert run.advice == [] and ("PUT", "/advice") not in backend.requests
+
+
+def test_unreadable_appliance_is_skipped(settings, production_model, make_backend):
+    broken = {"id": "x", "participant_id": PARTICIPANT_A, "category": "other", "name": "Pomp",
+              "power_kw": "1.0", "earliest_start": "09:00", "latest_end": "17:00"}   # no run time
+    backend, client = make_backend({"KV01": PARTICIPANT_A}, [broken, APPLIANCES[0]])
+    run = run_forecast_run(settings, day=DAY, store=False, backend=client, prices=price_client())
+    assert run.summary["advice"]["appliances"] == 1
+
+
 # ---------- command line ----------
 
 def test_command_line_prints_summary_and_writes_csv(settings, production_model, make_backend,
@@ -145,3 +220,20 @@ def test_command_line_fails_without_production_model(settings, monkeypatch):
     with pytest.raises(SystemExit) as exc:
         cli.main(["--day", "2026-06-15"])
     assert exc.value.code == 1
+
+
+def test_command_line_writes_advice_csv(settings, production_model, make_backend, monkeypatch,
+                                        tmp_path, capsys):
+    settings.surplus_quantile = "p50"
+    _, client = make_backend({"KV01": PARTICIPANT_A}, APPLIANCES)
+    monkeypatch.setattr(cli.Settings, "from_env", lambda: settings)
+    monkeypatch.setattr(scheduler, "BackendClient", lambda *args, **kwargs: client)
+    csv = tmp_path / "advice.csv"
+    cli.main(["--day", "2026-06-15", "--dry-run", "--advice-csv", str(csv)])
+
+    summary = json.loads(capsys.readouterr().out)
+    out = pd.read_csv(csv)
+    assert len(out) == summary["advice"]["advice"] > 0
+    assert {"participant_id", "rank", "appliance", "category", "window", "start_nl", "end_nl",
+            "impact", "expected_shared_kwh"} <= set(out.columns)
+    assert out["start_nl"].str.startswith("2026-06-15").all()

@@ -27,8 +27,9 @@ def settings(tmp_path, monkeypatch):
     monkeypatch.chdir(tmp_path)  # MLflow puts its artifacts in ./mlruns
     monkeypatch.setenv("MLFLOW_DISABLE_AGENT_HINT", "1")
     use_fake_weather(monkeypatch)
+    # No price API: a test that wants prices passes a PriceClient with a fake transport
     return Settings(backend_api_url="http://backend-api/v1", backend_token=TOKEN,
-                    mlflow_tracking_uri=f"sqlite:///{tmp_path}/mlflow.db")
+                    mlflow_tracking_uri=f"sqlite:///{tmp_path}/mlflow.db", price_api_url="")
 
 
 def register_model(settings: Settings, tmp_path, alias: str | None = "production") -> str:
@@ -63,9 +64,35 @@ def production_model(settings, tmp_path):
 
 @pytest.fixture
 def make_backend():
-    """make_backend(meters) -> (FakeBackend, BackendClient); meters: {meter: participant or None}."""
-    def make(meters: dict[str, str | None]):
+    """make_backend(meters, appliances) -> (FakeBackend, BackendClient);
+    meters: {meter: participant or None}, appliances: rows like GET /v1/appliances."""
+    def make(meters: dict[str, str | None], appliances: list[dict] | None = None):
         backend = FakeBackend(TOKEN, meters=[{"meter_reference": m, "participant_id": p}
-                                             for m, p in meters.items()])
+                                             for m, p in meters.items()],
+                              appliances=appliances)
         return backend, BackendClient("http://backend-api/v1", TOKEN, transport=backend.transport)
     return make
+
+
+def fake_price_api(prices_per_hour: dict[int, float] | None = None, step_minutes: int = 15,
+                   status: int = 200):
+    """httpx transport that answers like the Energy-Charts price API, for any requested day.
+
+    prices_per_hour: EUR/MWh per local hour (default 100); every quarter of that hour gets it.
+    """
+    import httpx
+    import pandas as pd
+
+    from ses_common.features import TZ, quarters_of_day
+
+    def handle(request: httpx.Request) -> httpx.Response:
+        if status != 200:
+            return httpx.Response(status, text="error")
+        day = pd.Timestamp(request.url.params["start"]).date()
+        ts = quarters_of_day(day)[:: step_minutes // 15]
+        hours = ts.tz_convert(TZ).hour
+        price = [(prices_per_hour or {}).get(h, 100.0) for h in hours]
+        return httpx.Response(200, json={"license_info": "test", "unix_seconds":
+                                         [int(t.timestamp()) for t in ts],
+                                         "price": price, "unit": "EUR / MWh", "deprecated": False})
+    return httpx.MockTransport(handle)
