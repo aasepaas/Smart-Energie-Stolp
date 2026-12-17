@@ -41,7 +41,9 @@ Every request is one transaction that commits before the response is sent (`Depe
 | Access token (JWT, HS256) | 15 minutes (`ACCESS_TOKEN_MINUTES`) | In the web app's memory, sent as `Authorization: Bearer <token>` |
 | Refresh token (JWT, HS256) | 7 days (`REFRESH_TOKEN_HOURS`) | HttpOnly cookie `ses_refresh`, `SameSite=Strict`, path `/v1/auth` |
 
-Logging in calls the database function `auth_user_by_email` (no role can read `password_hash`) and checks the Argon2 hash in the API. A refresh loads the account again, so a changed role or a deleted account takes effect within one access token lifetime. Logout removes the cookie; an access token stays valid until it expires.
+Logging in calls the database function `auth_user_by_email` (no role can read `password_hash`) and checks the Argon2 hash in the API. After 5 failed logins for one address (`MAX_LOGIN_FAILURES`) further attempts get `429` for 15 minutes (`LOGIN_LOCK_MINUTES`, kept in memory per API process). A refresh loads the account again by id, so a changed role, e-mail address or a deleted account takes effect within one access token lifetime. Logout removes the cookie; an access token stays valid until it expires.
+
+Passwords: an account created or reset by an administrator gets a temporary password (`must_change_password`); the login response says so and the web app asks for a new one first. Every user changes their own password with `POST /auth/password` (current and new password), through the database functions `auth_user_by_id` and `set_own_password` (migration `0006`), so no role needs `UPDATE` on `password_hash`.
 
 ## Endpoints
 
@@ -52,15 +54,20 @@ All endpoints are under `/v1`. Interactive documentation: `/docs`. P = participa
 | POST | `/auth/login` | – | – | – | – | Email and password → access token and refresh cookie |
 | POST | `/auth/refresh` | – | – | – | – | New access token from the refresh cookie |
 | POST | `/auth/logout` | – | – | – | – | Removes the refresh cookie |
-| GET | `/auth/me` | ✓ | ✓ | ✓ | ✓ | The logged in user |
+| GET | `/auth/me` | ✓ | ✓ | ✓ | ✓ | The logged in user (e-mail, role, participant, whether the password must change) |
+| POST | `/auth/password` | ✓ | ✓ | ✓ | ✓ | Change your own password (current and new) |
 | GET | `/simultaneity?start&end&bucket` | ✓ | ✓ | ✓ | ✓ | Community simultaneity with totals for the period |
 | GET | `/prices?start&end` | ✓ | ✓ | ✓ | ✓ | Dynamic day-ahead prices |
+| GET | `/forecasts/latest-day` | own | | ✓ | ✓ | Local day of the most recent forecast ("the coming forecast") |
+| GET | `/forecasts/community?start&end&bucket` | ✓ | ✓ | ✓ | ✓ | Expected feed-in, consumption and solar surplus of the whole community: the sum of all participants' latest P50, only for quarters with at least 3 participants (database function `community_forecast()`, migration `0005`) |
+| GET | `/tariffs` | ✓ | ✓ | ✓ | ✓ | Tariffs of the price indication (settings or defaults) |
+| GET | `/savings?start&end&participant_id` | own | community | ✓ | ✓ | Price indication: what shared energy saves compared with a normal dynamic contract, for a participant and for the community |
 | GET | `/readings?start&end&bucket&participant_id` | own | | ✓ | ✓ | Consumption, feed-in and share of shared energy per participant |
 | GET | `/forecasts?start&end&participant_id` | own | | ✓ | ✓ | Latest P10/P50/P90 forecast per quarter hour |
 | GET | `/advice?start_date&end_date&participant_id` | own | | ✓ | ✓ | Top 3 advice with feedback and measured effect |
 | PUT | `/advice/{id}/feedback` | own | | | | Accept or reject advice |
 | GET | `/appliances?participant_id` | own | | ✓ | ✓ | Appliances and comfort limits |
-| PATCH | `/appliances/{id}` | own | | ✓ | ✓ | Change comfort limits |
+| PATCH | `/appliances/{id}` | own | | ✓ | ✓ | Change comfort limits; renaming only by an administrator |
 | POST, DELETE | `/appliances`, `/appliances/{id}` | | | ✓ | ✓ | Add or remove an appliance |
 | GET | `/participants` | own | | ✓ | ✓ | Participants with their meters |
 | POST, PATCH, DELETE | `/participants`, `/participants/{id}` | | | ✓ | ✓ | Manage participants |
@@ -68,6 +75,7 @@ All endpoints are under `/v1`. Interactive documentation: `/docs`. P = participa
 | PUT | `/meters/{meter_reference}/participant` | | | ✓ | ✓ | Link a meter to a participant (or unlink with `null`) |
 | POST | `/uploads?validate_only` | | | ✓ | ✓ | Upload a CSV export (multipart, field `file`) |
 | GET | `/uploads`, `/uploads/{id}` | | | ✓ | ✓ | Imports with status and result (`import_log`) |
+| GET | `/data-quality?start&end` | | | ✓ | ✓ | Per meter: completeness between its first and last reading, and the gaps (missing quarters merged into periods) |
 | GET | `/settings` | | | ✓ | ✓ | System settings |
 | PUT | `/settings/{key}` | | | ✓ | ✓ | Create or replace a setting (any JSON value) |
 | GET | `/users` | | | ✓ | ✓ | Accounts (never the password hash) |
@@ -83,6 +91,10 @@ Rules for data requests:
 - `quarter_count` tells how many quarters with data are in a bucket; fewer than expected means gaps (missing quarters are never zero).
 - `shared_kwh` in `/readings` is the participant's share: participant from_grid / total from_grid × community shared_kwh per quarter, summed per bucket.
 - A participant who asks for another `participant_id` gets `403`; advice or appliances of someone else give `404`.
+
+Appliances: every appliance has a kind (`category`, used for the advice text; `other` for a custom appliance) and a `name`. A participant may have several appliances of one kind; the name must be unique per participant (`409` otherwise). Advice carries `appliance_id` and `appliance_name`, so it says which appliance it is about (both empty when that appliance was deleted).
+
+Price indication (`/savings`): per quarter with a known day-ahead price, shared energy would cost `price + surcharge` with a normal dynamic contract and costs the Stolp tariff with the Energie Stolp contract; `saving = dynamic - stolp`. For a participant the shared energy is their share per quarter (as in `/readings`). The tariffs are the settings `tariff_stolp_eur_per_kwh` (default 0.10) and `tariff_dynamic_surcharge_eur_per_kwh` (default 0.16, energy tax, VAT and supplier margin). Participants read them through the database function `tariff_settings()` (migration `0003`), because they may not read the settings table. Quarters without a price are left out and counted in `quarters_without_price`.
 
 Uploads: the file must end in `.csv`, be non-empty and at most 200 MB (`MAX_UPLOAD_BYTES`). The answer of the processing service is passed on: `202` with `import_id` (follow it with `GET /uploads/{import_id}`), `200` with the report for `validate_only=true`, `409` for a file that was imported before. If the processing service cannot be reached: `503` (`504` on a timeout, `502` on an error). Put a body size limit on the reverse proxy as well; the API only checks the size after receiving the file.
 
@@ -114,7 +126,14 @@ FRONTEND_DATABASE_URL=postgresql://ses_frontend:user@db:5432/ses \
 uvicorn frontend_api.main:app --host 0.0.0.0 --port 8002 --reload
 ```
 
-Then open `http://localhost:8002/docs`. The first account has to be created directly in the database (as `ses` or `ses_dba`), with a hash from `python -c "from frontend_api.authentication import hash_password; print(hash_password('...'))"`.
+Then open `http://localhost:8002/docs`. Create the first account from the command line:
+
+```bash
+python -m frontend_api.create_user admin@example.org                     # administrator, asks for a password
+SES_USER_PASSWORD='...' python -m frontend_api.create_user p01@example.org --role participant --participant-id <uuid>
+```
+
+The command uses `FRONTEND_DATABASE_URL` and acts as `web_admin`; exit code `2` means the account already exists.
 
 ## Testing
 

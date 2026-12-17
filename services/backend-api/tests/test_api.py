@@ -52,8 +52,9 @@ def setup():
             [pid, f"test-api-{tag}"],
         )
         c.execute(
-            "INSERT INTO participant_appliances (participant_id, category, power_kw, "
-            "earliest_start, latest_end, min_run_minutes) VALUES (%s, 'transport', 11, '08:00', '18:00', 60)",
+            "INSERT INTO participant_appliances (participant_id, category, name, power_kw, "
+            "earliest_start, latest_end, min_run_minutes) "
+            "VALUES (%s, 'transport', 'Auto', 11, '08:00', '18:00', 60)",
             [pid],
         )
     with TestClient(app) as client:
@@ -268,6 +269,27 @@ def test_avondrun(setup):
         json=[{"id": advice[0]["id"], "measured_effect_kwh": "1.5"}],
     )
     assert r.json() == {"count": 1}
+
+
+def test_advice_names_the_appliance(setup):
+    c, pid = setup["client"], str(setup["pid"])
+    appliance = next(a for a in c.get("/v1/appliances", headers=h("forecast")).json()
+                     if a["participant_id"] == pid)
+    assert appliance["name"] == "Auto"
+    item = {"participant_id": pid, "rank": 1, "appliance_category": "transport",
+            "appliance_id": appliance["id"], "suggested_start": TS, "suggested_end": TS_END,
+            "impact": "high", "expected_shared_kwh": "6"}
+    day = "2099-01-02"
+    assert c.put("/v1/advice", headers=h("forecast"),
+                 json={"advice_date": day, "items": [item]}).status_code == 200
+    got = c.get("/v1/advice", headers=h("training"), params={"start_date": day, "end_date": day}).json()
+    assert [a["appliance_id"] for a in got if a["participant_id"] == pid] == [appliance["id"]]
+
+    # an advice may point to a deleted appliance: it stays, without appliance
+    with psycopg.connect(ADMIN_URL, autocommit=True) as conn:
+        conn.execute("DELETE FROM participant_appliances WHERE id = %s", [appliance["id"]])
+    got = c.get("/v1/advice", headers=h("training"), params={"start_date": day, "end_date": day}).json()
+    assert [a["appliance_id"] for a in got if a["participant_id"] == pid] == [None]
 
 
 def test_validatie_422(setup):

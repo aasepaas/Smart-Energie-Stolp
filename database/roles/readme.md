@@ -65,7 +65,7 @@ Het verschil tussen `administrator` en `superadmin` wordt in de Frontend API gec
 3. Alleen de kolom `feedback`.
 4. Alleen de kolom `measured_effect_kwh`.
 5. Alleen de comfortgrenzen (`power_kw`, `earliest_start`, `latest_end`, `min_run_minutes`), niet aan welke deelnemer het apparaat hoort.
-6. W alleen op de adviesvelden, niet op `feedback` en `measured_effect_kwh`. Zo kan de avondrun opnieuw draaien zonder de reactie van de deelnemer of het gemeten effect te overschrijven.
+6. W alleen op de adviesvelden (inclusief `appliance_id`, sinds migratie `0004`), niet op `feedback` en `measured_effect_kwh`. Zo kan de avondrun opnieuw draaien zonder de reactie van de deelnemer of het gemeten effect te overschrijven.
 
 De `viewer` gebruikt `web_participant` zonder gekoppelde deelnemer. Alle tabellen met *eigen* geven dan geen rijen terug; alleen `community_simultaneity` en `energy_prices` zijn zichtbaar.
 
@@ -83,7 +83,7 @@ Het model registry (MLflow) heeft een eigen opslag en valt buiten deze rollen.
 
 ## 4. Installatie
 
-De rollen, rechten en row-level security worden aangemaakt door Alembic-migratie `0001` (`../migrations/versions/0001_initial_schema.py`), samen met de tabellen. Migratie `0002` (`../migrations/versions/0002_add_viewer_superadmin_roles.py`) voegt de applicatierollen `viewer` en `superadmin` toe aan de enum `user_role`; de rechten veranderen daardoor niet. In de dev container gebeurt dat vanzelf bij elke start (`alembic upgrade head`).
+De rollen, rechten en row-level security worden aangemaakt door Alembic-migratie `0001` (`../migrations/versions/0001_initial_schema.py`), samen met de tabellen. Migratie `0002` (`../migrations/versions/0002_add_viewer_superadmin_roles.py`) voegt de applicatierollen `viewer` en `superadmin` toe aan de enum `user_role`; de rechten veranderen daardoor niet. Migratie `0003` (`../migrations/versions/0003_more_appliances_and_tariffs.py`) voegt apparaatsoorten toe en de functie `tariff_settings()` (`SECURITY DEFINER`, uitvoerbaar door `web_participant` en `web_admin`): die geeft alleen de instellingen waarvan de sleutel met `tariff_` begint, zodat een deelnemer de tarieven voor de prijsindicatie kan lezen zonder toegang tot de tabel `settings`. Migratie `0005` voegt de functie `community_forecast(start, end)` toe (`SECURITY DEFINER`, voor `web_participant` en `web_admin`): die telt de verwachte teruglevering en afname (P50) van alle deelnemers per kwartier op, alleen voor kwartieren met minstens 3 deelnemers. Zo ziet een deelnemer het verwachte zonoverschot van de Stolp zonder de voorspellingen van anderen te kunnen lezen. Migratie `0006` voegt `users.must_change_password` toe (lezen voor `web_participant` en `web_admin`, toevoegen en wijzigen voor `web_admin`) en de functies `auth_user_by_id(uuid)` en `set_own_password(uuid, varchar)` (`SECURITY DEFINER`, alleen voor `ses_frontend`): daarmee wijzigt elke gebruiker zijn eigen wachtwoord nadat de Frontend API het huidige wachtwoord heeft gecontroleerd, zonder dat een rol `UPDATE` op `password_hash` krijgt. In de dev container gebeurt dat vanzelf bij elke start (`alembic upgrade head`).
 
 - Rollen gelden voor de hele PostgreSQL-server. De migratie maakt ze alleen aan als ze nog niet bestaan, en een `downgrade` laat ze staan.
 - De wachtwoorden van de inlogrollen staan niet in git. De migratie zet ze uit omgevingsvariabelen; zonder variabele krijgt de rol geen wachtwoord en kan hij niet inloggen.

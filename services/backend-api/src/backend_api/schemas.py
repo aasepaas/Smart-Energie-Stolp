@@ -107,7 +107,9 @@ class EnergyPrice(BaseModel):
 class AdviceItem(BaseModel):
     participant_id: UUID
     rank: Annotated[int, Field(ge=1, le=3)]
-    appliance_category: Literal["transport", "heat_pump", "air_conditioning"]
+    appliance_category: Literal["transport", "heat_pump", "air_conditioning", "washing_machine",
+                                "dishwasher", "tumble_dryer", "water_heater", "other"]
+    appliance_id: UUID | None = None  # the appliance the advice is about
     suggested_start: AwareDatetime
     suggested_end: AwareDatetime
     impact: Literal["high", "medium", "low"]
@@ -154,6 +156,7 @@ class Appliance(BaseModel):
     id: UUID
     participant_id: UUID
     category: str
+    name: str
     power_kw: Decimal
     earliest_start: time
     latest_end: time

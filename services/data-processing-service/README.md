@@ -34,7 +34,7 @@ tests/
 
 ## Simultaneity
 
-After every successful import the period of that import is recalculated from **all** meters in the database (not only the meters in the file), one week at a time, and replaced in `community_simultaneity`. Running it again gives the same result.
+After every successful import the period of that import is recalculated from **all** meters in the database (not only the meters in the file), one week at a time, and replaced in `community_simultaneity`. Running it again gives the same result. The import gets status `succeeded` in `import_log` only after this recalculation, so the web app shows the new simultaneity as soon as it sees the status.
 
 ```
 total_to_grid   = sum of to_grid_kwh   of all meters in the quarter

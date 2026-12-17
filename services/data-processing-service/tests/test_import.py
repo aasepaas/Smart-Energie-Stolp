@@ -122,9 +122,10 @@ def test_import_schrijft_naar_backend_api(api):
     report = run_import(read("testset_wintertijd_2026.csv"), "test.csv", api.client())
     assert report.status == "succeeded"
     assert report.rows_accepted == 476 and report.new_meters == ["GV90", "KV90", "KV91"]
+    # status succeeded only after the simultaneity is recalculated
     assert api.calls == ["POST /imports", "GET /meters", "POST /meters", "PUT /readings",
-                         f"PATCH /imports/{report.import_id}",
-                         "GET /readings", "PUT /simultaneity"]
+                         "GET /readings", "PUT /simultaneity",
+                         f"PATCH /imports/{report.import_id}"]
     assert api.readings[("KV90", "2026-10-24T00:00:00+00:00")] == {
         "meter_reference": "KV90", "ts": "2026-10-24T00:00:00+00:00",
         "to_grid_kwh": "0.000", "from_grid_kwh": "0.050"}

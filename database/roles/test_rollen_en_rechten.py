@@ -76,7 +76,7 @@ RI = {"SELECT": ALL, "INSERT": ALL}
 RIW = {"SELECT": ALL, "INSERT": ALL, "UPDATE": ALL}
 RIWD = {"SELECT": ALL, "INSERT": ALL, "UPDATE": ALL, "DELETE": True}
 
-USERS_READABLE = {"id", "email", "role", "participant_id"}  # nooit password_hash
+USERS_READABLE = {"id", "email", "role", "participant_id", "must_change_password"}  # nooit password_hash
 
 # Per tabel en rol: welke actie op welke kolommen. Wat hier niet staat, is verboden.
 EXPECTED = {
@@ -89,7 +89,7 @@ EXPECTED = {
         "web_admin": {
             "SELECT": USERS_READABLE,
             "INSERT": ALL,
-            "UPDATE": {"email", "password_hash", "role", "participant_id"},
+            "UPDATE": {"email", "password_hash", "role", "participant_id", "must_change_password"},
             "DELETE": True,
         },
     },
@@ -130,7 +130,7 @@ EXPECTED = {
         "svc_training": {"SELECT": ALL, "UPDATE": {"measured_effect_kwh"}},
         "svc_forecast": {
             "SELECT": ALL, "INSERT": ALL, "DELETE": True,
-            "UPDATE": {"appliance_category", "suggested_start", "suggested_end",
+            "UPDATE": {"appliance_category", "appliance_id", "suggested_start", "suggested_end",
                        "impact", "expected_shared_kwh", "acceptance_probability"},
         },
     },
@@ -234,10 +234,10 @@ def data(conn):
                     [d["meter_a"], a, d["meter_b"], b])
         cur.execute("INSERT INTO readings VALUES (%s, %s, 1, 0), (%s, %s, 0, 2)",
                     [d["meter_a"], d["ts"], d["meter_b"], d["ts"]])
-        cur.execute("INSERT INTO participant_appliances (participant_id, category, power_kw, "
+        cur.execute("INSERT INTO participant_appliances (participant_id, category, name, power_kw, "
                     "earliest_start, latest_end, min_run_minutes) VALUES "
-                    "(%s, 'transport', 11, '08:00', '18:00', 60), "
-                    "(%s, 'transport', 11, '08:00', '18:00', 60)", [a, b])
+                    "(%s, 'transport', 'Auto', 11, '08:00', '18:00', 60), "
+                    "(%s, 'transport', 'Auto', 11, '08:00', '18:00', 60)", [a, b])
         cur.execute("INSERT INTO forecasts (participant_id, ts, run_date, model_version) VALUES "
                     "(%s, %s, '2098-12-31', 'test'), (%s, %s, '2098-12-31', 'test')",
                     [a, d["ts"], b, d["ts"]])
@@ -351,6 +351,30 @@ def test_inlogfunctie_alleen_voor_ses_frontend(conn):
     fn = "public.auth_user_by_email(text)"
     for role, expected in [("ses_frontend", True), ("ses_backend", False),
                            ("web_participant", False), ("web_admin", False)]:
+        actual = query(conn, "SELECT has_function_privilege(%s, %s, 'EXECUTE')", [role, fn])[0][0]
+        assert actual == expected, f"{role} EXECUTE op {fn}: verwacht {expected}"
+
+
+def test_wachtwoordfuncties_alleen_voor_ses_frontend(conn):
+    for fn in ("public.auth_user_by_id(uuid)", "public.set_own_password(uuid, varchar)"):
+        for role, expected in [("ses_frontend", True), ("ses_backend", False),
+                               ("web_participant", False), ("web_admin", False)]:
+            actual = query(conn, "SELECT has_function_privilege(%s, %s, 'EXECUTE')", [role, fn])[0][0]
+            assert actual == expected, f"{role} EXECUTE op {fn}: verwacht {expected}"
+
+
+def test_tariefunctie_voor_web_rollen(conn):
+    fn = "public.tariff_settings()"
+    for role, expected in [("web_participant", True), ("web_admin", True), ("svc_processing", False),
+                           ("svc_training", False), ("svc_forecast", False)]:
+        actual = query(conn, "SELECT has_function_privilege(%s, %s, 'EXECUTE')", [role, fn])[0][0]
+        assert actual == expected, f"{role} EXECUTE op {fn}: verwacht {expected}"
+
+
+def test_gemeenschapsvoorspelling_voor_web_rollen(conn):
+    fn = "public.community_forecast(timestamptz, timestamptz)"
+    for role, expected in [("web_participant", True), ("web_admin", True), ("svc_processing", False),
+                           ("svc_training", False), ("svc_forecast", False), ("ses_frontend", False)]:
         actual = query(conn, "SELECT has_function_privilege(%s, %s, 'EXECUTE')", [role, fn])[0][0]
         assert actual == expected, f"{role} EXECUTE op {fn}: verwacht {expected}"
 

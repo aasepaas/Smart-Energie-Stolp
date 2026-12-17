@@ -24,7 +24,8 @@ def list_appliances(participant_id: UUID | None = None,
 @router.post("", response_model=Appliance, status_code=201)
 def create_appliance(body: NewAppliance, user: Principal = allow(*ADMINS),
                      db: Session = Depends(get_session, scope="function")):
-    """Adds an appliance to a participant; one per category (else 409)."""
+    """Adds an appliance to a participant. Several of one kind are allowed, but the name
+    must be unique per participant (else 409)."""
     return query_builder.create_appliance(db, body.model_dump())
 
 
@@ -32,10 +33,13 @@ def create_appliance(body: NewAppliance, user: Principal = allow(*ADMINS),
 def update_comfort_limits(appliance_id: UUID, body: ComfortLimits,
                           user: Principal = allow(*OWN_DATA),
                           db: Session = Depends(get_session, scope="function")):
-    """Changes the comfort limits; a participant only of their own appliances."""
+    """Changes the comfort limits; a participant only of their own appliances. Only an
+    administrator may rename an appliance (409 if the participant already has that name)."""
     fields = body.model_dump(exclude_unset=True)
     if not fields:
         raise HTTPException(422, "No fields to update")
+    if "name" in fields and not user.is_admin:
+        raise HTTPException(403, "Only an administrator can rename an appliance")
     row = query_builder.update_appliance(db, appliance_id, fields)
     if row is None:
         raise not_found("Appliance")

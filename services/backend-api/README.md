@@ -40,10 +40,10 @@ Alle endpoints staan onder `/v1`. De interactieve documentatie staat op `/docs`.
 | GET | `/energy-prices?start&end` | | | ✓ | Day-ahead-prijzen |
 | PUT | `/energy-prices` | | | ✓ | Prijzen wegschrijven (upsert) |
 | GET | `/advice?start_date&end_date` | | ✓ | ✓ | Advies met feedback en effect |
-| PUT | `/advice` | | | ✓ | Top-3-advies van een dag; behoudt feedback |
+| PUT | `/advice` | | | ✓ | Top-3-advies van een dag, met optioneel het `appliance_id` waar het over gaat; behoudt feedback |
 | PATCH | `/advice/effects` | | ✓ | | Gemeten effect vastleggen |
 | GET | `/participants` | | ✓ | ✓ | Deelnemers |
-| GET | `/appliances` | | | ✓ | Apparaten en comfortgrenzen |
+| GET | `/appliances` | | | ✓ | Apparaten met soort, naam en comfortgrenzen |
 | GET | `/settings` | ✓ | ✓ | ✓ | Systeeminstellingen |
 | GET | `/health` | – | – | – | Controle voor Docker, zonder token |
 

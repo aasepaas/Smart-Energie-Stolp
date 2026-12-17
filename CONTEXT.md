@@ -180,10 +180,10 @@ Design: [`database/erd/ses-database.dbml`](database/erd/ses-database.dbml). Sche
 | Backend API | Working, endpoints listed in `services/backend-api/README.md` |
 | Data processing service | Import, parser, validator and simultaneity calculator (recalculated after each import) working; meter linker and training notifier still to do |
 | Frontend API | Working, endpoints listed in `services/frontend-api/README.md` |
-| Web app | Not started (README only) |
+| Web app | Admin area (overview, imports, participants, accounts, settings) and participant area, with real login, route guards per role and password changes (`web-app/README.md`) |
 | Model registry | Working: own image (`model-registry/`), healthcheck, starts with the dev container |
 | Training pipeline | Working: effect measurement, feature builder, model trainer, model evaluator, `POST /training-runs`; not yet triggered by the Data processing service (training notifier still to do) |
-| Forecast pipeline | Working: scheduler (every evening at 20:00), weather client, model loader (`production` alias) and forecaster, forecasts stored per participant; price client, optimizer and ranker still to do |
+| Forecast pipeline | Working: scheduler (every evening at 20:00), weather client, model loader (`production` alias), forecaster (stored per participant), price client (Energy-Charts, EPEX day-ahead per quarter), optimizer (greedy, no PuLP yet) and ranker (top 3 per participant, no acceptance model yet) |
 | `packages/ses-common` | Backend client, weather, features and forecast model; `db.py`, `schemas.py`, `timeutils.py` still to do |
 
 Sprint 1 focus: database, Backend API, model registry (possibly with a simulated model) and a simple forecast pipeline.
@@ -197,3 +197,4 @@ These are known and should be fixed in their own ticket, not as a side effect of
 - Several READMEs, comments, test names and fixtures are still in Dutch; everything must become English (see DEV.md).
 - `data-processing-service` uses hatchling and Python `>=3.10`; the standard is setuptools and Python `>=3.12`.
 - Each service has its own backend client; this should move to `packages/ses-common`.
+- The C4 model gives the optimizer an MILP with PuLP (HiGHS); the forecast pipeline plans greedily without a solver (see `services/forecast-pipeline/README.md`).

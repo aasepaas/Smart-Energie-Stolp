@@ -1,8 +1,8 @@
 """Import orchestrator (component 'Import orchestrator' in C4 3.3).
 
 Runs the import steps in order:
-    register -> csv_parser -> validator -> add meters -> upsert readings -> finish
-    -> recalculate simultaneity
+    register -> csv_parser -> validator -> add meters -> upsert readings
+    -> recalculate simultaneity -> finish (status succeeded)
 
 Not in this story yet (follow later): meter_linker, training_notifier.
 """
@@ -71,15 +71,10 @@ def process_import(report: ImportReport, content: bytes, backend: BackendClient 
         payload = readings_payload(rows)
         for start in range(0, len(payload), config.MAX_BATCH):
             backend.upsert_readings(payload[start:start + config.MAX_BATCH])
-        backend.update_import(report.import_id, status="succeeded",
-                              period_start=report.period_start, period_end=report.period_end,
-                              row_count=report.rows_accepted,
-                              new_meter_count=len(report.new_meters))
-        report.status = "succeeded"
     except BackendError as exc:
         return _fail(report, backend, f"wegschrijven mislukt: {exc}")
 
-    # The readings are stored, so the import succeeded. If the recalculation fails, add a
+    # The readings are stored, so the import succeeds. If the recalculation fails, add a
     # warning: importing the same file again is not possible (409); recover with
     # python -m data_processing_service --recalculate START END.
     if report.period_start is not None:
@@ -91,6 +86,17 @@ def process_import(report: ImportReport, content: bytes, backend: BackendClient 
                 Code.SIMULTANEITY_FAILED, Severity.WARNING,
                 f"simultaneity not recalculated: {exc}. Retry with --recalculate "
                 f"{report.period_start.isoformat()} {report.period_end.isoformat()}"))
+
+    # Only now mark the import as succeeded: whoever follows the status (the web app)
+    # then sees the recalculated simultaneity straight away.
+    try:
+        backend.update_import(report.import_id, status="succeeded",
+                              period_start=report.period_start, period_end=report.period_end,
+                              row_count=report.rows_accepted,
+                              new_meter_count=len(report.new_meters))
+        report.status = "succeeded"
+    except BackendError as exc:
+        return _fail(report, backend, f"wegschrijven mislukt: {exc}")
     return report
 
 

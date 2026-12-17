@@ -19,8 +19,8 @@ def list_participants(cur=Depends(get_cursor, scope="function")):
 @router.get("/appliances", response_model=list[Appliance], dependencies=[allow("forecast")])
 def list_appliances(cur=Depends(get_cursor, scope="function")):
     """Flexible appliances and comfort limits per participant (input for the optimizer)."""
-    cur.execute("SELECT id, participant_id, category, power_kw, earliest_start, latest_end, "
-                "min_run_minutes FROM participant_appliances ORDER BY participant_id, category")
+    cur.execute("SELECT id, participant_id, category, name, power_kw, earliest_start, latest_end, "
+                "min_run_minutes FROM participant_appliances ORDER BY participant_id, name")
     return cur.fetchall()
 
 

@@ -23,10 +23,12 @@ def list_users(user: Principal = allow(*ADMINS),
 @router.post("", response_model=User, status_code=201)
 def create_user(body: NewUser, user: Principal = allow(*ADMINS),
                 db: Session = Depends(get_session, scope="function")):
-    """Creates an account; the email address must be unique (else 409)."""
+    """Creates an account; the email address must be unique (else 409). The password is
+    temporary by default: the user has to change it at the first login."""
     check_account_management(user, body.role)
     return query_builder.create_user(
-        db, body.email, authentication.hash_password(body.password), body.role, body.participant_id
+        db, body.email, authentication.hash_password(body.password), body.role, body.participant_id,
+        body.must_change_password,
     )
 
 
@@ -52,6 +54,8 @@ def update_user(user_id: UUID, body: UserUpdate, user: Principal = allow(*ADMINS
 
     if "password" in changes:
         changes["password_hash"] = authentication.hash_password(changes.pop("password"))
+        # a password set by an administrator for someone else is temporary
+        changes.setdefault("must_change_password", user_id != user.user_id)
     return query_builder.update_user(db, user_id, changes)
 
 
