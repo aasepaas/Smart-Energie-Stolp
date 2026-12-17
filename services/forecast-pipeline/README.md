@@ -41,8 +41,10 @@ De optimizer en de ranker samen zijn de adviesgenerator.
 
    Bestaat er al een voorspelling voor dezelfde deelnemer, hetzelfde kwartier en dezelfde avond,
    dan blijft die staan: de eerste run van de avond telt.
-6. **Prijzen**: de day-ahead-prijzen van morgen per kwartier, naar `PUT /v1/energy-prices`. Lukt
-   dat niet, dan gaat de run door en kijkt het advies alleen naar het overschot.
+6. **Prijzen**: de day-ahead-prijzen van morgen per kwartier, van Energy-Charts, anders van
+   EnergyZero, anders uit de database (zie [Prijzen](#prijzen)). Nieuwe prijzen gaan naar
+   `PUT /v1/energy-prices`. Zijn er nergens prijzen, dan gaat de run door en kijkt het advies
+   alleen naar het overschot.
 7. **Optimizer**: elk apparaat uit `GET /v1/appliances` krijgt het beste starttijdstip binnen zijn
    tijdvak (zie [Advies](#advies)).
 8. **Ranker**: per deelnemer de top 3, naar `PUT /v1/advice`. Draait de run nog een keer voor
@@ -118,12 +120,23 @@ telt de kans dat een advies wordt opgevolgd nog niet mee.
 
 ### Prijzen
 
-De Energy-Charts API van Fraunhofer ISE publiceert de day-ahead-prijzen van EPEX SPOT per
-biedzone, zonder API-sleutel:
+De price client probeert drie bronnen, in deze volgorde, en neemt de eerste die prijzen heeft:
 
-```
-GET https://api.energy-charts.info/price?bzn=NL&start=2026-12-12&end=2026-12-12
-```
+| # | Bron | Verzoek |
+| --- | --- | --- |
+| 1 | Energy-Charts (Fraunhofer ISE), de "Apex data API" van het C4-model | `GET https://api.energy-charts.info/price?bzn=NL&start=2026-12-12&end=2026-12-12` |
+| 2 | EnergyZero, dezelfde EPEX-prijzen | `GET https://public.api.energyzero.nl/public/v1/prices?energyType=ENERGY_TYPE_ELECTRICITY&date=12-12-2026&interval=INTERVAL_QUARTER` |
+| 3 | De database: prijzen van een eerdere run voor dezelfde dag | `GET /v1/energy-prices` van de Backend API |
+
+- **Opnieuw proberen**: elke API krijgt `PRICE_ATTEMPTS` pogingen (standaard 3), met
+  `PRICE_RETRY_SECONDS` seconden ertussen (standaard 20). Een API die antwoordt dat er nog geen
+  prijzen zijn, wordt niet opnieuw gevraagd; dan is de volgende bron aan de beurt.
+- **Opslaan**: prijzen van een API worden opgeslagen, prijzen uit de database niet (die staan er
+  al). In de samenvatting staat bij `prices` de `source`: `energy-charts`, `energyzero` of
+  `database`.
+- **EnergyZero**: de pipeline gebruikt de lijst `base`, de marktprijs zonder btw in EUR/kWh, zodat
+  de prijs gelijk is aan die van Energy-Charts. Het formaat komt uit de broncode van de
+  open-source client `python-energyzero` (versie 5.1.1); er is geen officiële documentatie.
 
 - **Eenheid**: het antwoord is in EUR/MWh. De pipeline slaat EUR/kWh op, zonder btw en
   energiebelasting.
@@ -183,8 +196,9 @@ Wat je in de log ziet:
 | `Loaded ses-forecast/1 (alias production, 42 meters, trained on data until ...)` | 1. Het model is geladen. |
 | `... meters are not linked to a participant; their forecast is not stored: ...` | 2. Koppel deze meters aan een deelnemer. |
 | `Weather forecast for 96 quarters at 52.08, 4.55 (temperature_2m, shortwave_radiation)` | 3. Het weer is opgehaald. |
-| `Day-ahead prices for 2026-12-10: 96 quarters, 0.052 to 0.231 EUR/kWh` | 6. De prijzen zijn opgehaald. |
-| `No day-ahead prices for ... the advice only looks at the surplus` | 6. Geen prijzen; de run gaat door. |
+| `Prices from energy-charts, attempt 1 of 3 failed: ...` | 6. Een poging mislukte; na 20 seconden volgt de volgende. |
+| `Day-ahead prices for 2026-12-10 from energyzero: 96 quarters, 0.052 to 0.231 EUR/kWh` | 6. De prijzen zijn opgehaald, met de bron. |
+| `No day-ahead prices for ... from energy-charts or energyzero or the database` | 6. Nergens prijzen; de run gaat door en het advies kijkt alleen naar het overschot. |
 | `... appliance(s) do not fit in their own window and get no advice` | 7. De looptijd is langer dan het tijdvak. |
 | `Forecast 2026-12-10 with ses-forecast/1: feed-in ... kWh, consumption ... kWh, ...` | 4–5. De voorspelling, en hoeveel rijen er zijn opgeslagen. |
 | `Advice for 2026-12-10: 12 advice for 5 participants (2 high, 4 medium, 6 low) from 9 appliances; 12 written` | 7–8. De adviezen. Met `--verbose` staat elk advies apart in de log. |
@@ -201,9 +215,12 @@ Wat je in de log ziet:
 | `RUN_TIME` | `20:00` | Tijd van de avondrun, in Nederlandse tijd (Europe/Amsterdam) |
 | `HEARTBEAT_FILE` | `/tmp/forecast-pipeline.alive` | Bestand dat de healthcheck controleert |
 | `BACKEND_TIMEOUT` | `120` | Seconden per verzoek aan de Backend API |
-| `PRICE_API_URL` | `https://api.energy-charts.info` | Prijs-API; leeg = geen prijzen |
-| `PRICE_BIDDING_ZONE` | `NL` | Biedzone |
-| `PRICE_TIMEOUT` | `30` | Seconden per verzoek aan de prijs-API |
+| `PRICE_API_URL` | `https://api.energy-charts.info` | Eerste prijs-API; leeg = overslaan |
+| `PRICE_FALLBACK_URL` | `https://public.api.energyzero.nl` | Tweede prijs-API (EnergyZero); leeg = overslaan |
+| `PRICE_BIDDING_ZONE` | `NL` | Biedzone (alleen Energy-Charts) |
+| `PRICE_TIMEOUT` | `30` | Seconden per verzoek aan een prijs-API |
+| `PRICE_ATTEMPTS` | `3` | Pogingen per prijs-API |
+| `PRICE_RETRY_SECONDS` | `20` | Seconden tussen twee pogingen |
 | `ADVICE_SURPLUS_QUANTILE` | `p10` | Teruglevering voor het overschot: `p10` (voorzichtig) of `p50` |
 | `ADVICE_PRICE_WEIGHT` | `1.0` | Hoeveel kWh gedeeld 1 euro besparing waard is in de score |
 | `ADVICE_IMPACT_HIGH_KWH` | `3.0` | Vanaf zoveel gedeelde kWh is een advies `high` |
@@ -236,6 +253,7 @@ Ze dekken deze gevallen:
 - geen weer;
 - de samenvatting van het overschot;
 - prijzen: per kwartier en per uur, de dag met 100 kwartieren, ontbrekende prijzen en fouten;
+  EnergyZero; de volgorde van de bronnen, opnieuw proberen, en de prijzen uit de database;
 - optimizer: de wasmachine in het overschot en op tijd klaar, alleen het deel in het overschot,
   zonder overschot het goedkoopste moment, apparaten die het overschot delen, een tijdvak over
   middernacht, een apparaat dat niet past, en een rij van de Backend API;
@@ -253,7 +271,7 @@ Ze dekken deze gevallen:
 | `Weather is missing ...` of `Request to ... failed` | Open-Meteo is niet bereikbaar. Zonder weer is er geen voorspelling; probeer het later opnieuw. |
 | `rows_written: 0` en `participants: 0` | Geen enkele meter is gekoppeld aan een deelnemer (zie `unlinked_meters`). |
 | `rows_written: 0` en `participants` > 0 | `--dry-run`, of de voorspelling voor deze avond bestond al (de eerste run telt). |
-| `"advice": 0` met apparaten | Geen overschot en geen prijzen, of het advies levert niets op. Kijk naar `prices`, of probeer `ADVICE_SURPLUS_QUANTILE=p50`. |
+| `"advice": 0` met apparaten | Geen overschot en geen prijzen uit één van de drie bronnen, dus het advies levert niets op. Kijk naar `prices` en de waarschuwingen erboven, of probeer `ADVICE_SURPLUS_QUANTILE=p50`. |
 | `PUT /advice returned 422` | Een veld van het advies past niet bij `AdviceItem` van de Backend API, bijvoorbeeld een nieuwe soort apparaat die daar nog niet in staat. |
 | `too many requests (429)` | De prijs-API is te vaak gevraagd; wacht een minuut. |
 | `401` | Verkeerd token: controleer `SES_TOKEN_FORECAST`. |

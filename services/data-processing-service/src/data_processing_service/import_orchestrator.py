@@ -14,6 +14,9 @@ from datetime import datetime, timedelta
 from typing import Any
 
 import pandas as pd
+import logging                     
+import os                          
+import httpx                       
 
 from . import config
 from .backend_client import BackendClient, BackendError, DuplicateImportError
@@ -97,6 +100,18 @@ def process_import(report: ImportReport, content: bytes, backend: BackendClient 
         report.status = "succeeded"
     except BackendError as exc:
         return _fail(report, backend, f"wegschrijven mislukt: {exc}")
+    
+        # Training notifier (C4 3.3): start a training run on the new data
+    url = os.environ.get("TRAINING_PIPELINE_URL")
+    if url and report.rows_accepted:
+        try:
+            httpx.post(f"{url}/training-runs", timeout=10,
+                       headers={"Authorization": f"Bearer {os.environ.get('SES_TOKEN_PROCESSING', '')}"},
+                       json={"import_id": report.import_id,
+                             "period_start": report.period_start.isoformat(),
+                             "period_end": report.period_end.isoformat()}).raise_for_status()
+        except httpx.HTTPError as exc:
+            logging.getLogger(__name__).warning("Training not started, start it by hand: %s", exc)
     return report
 
 

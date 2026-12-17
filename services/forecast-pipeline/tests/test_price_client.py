@@ -6,8 +6,9 @@ import httpx
 import pandas as pd
 import pytest
 
-from conftest import fake_price_api
-from forecast_pipeline.price_client import PriceClient, PriceError, to_quarters, to_rows
+from conftest import fake_energyzero_api, fake_price_api
+from forecast_pipeline.price_client import (EnergyZeroClient, PriceClient, PriceError,
+                                            fetch_day_ahead, to_quarters, to_rows)
 from ses_common.features import TZ, quarters_of_day
 
 DAY = date(2026, 12, 12)
@@ -76,3 +77,72 @@ def test_unreachable_api_is_a_price_error():
 def test_rows_for_the_backend_api():
     rows = to_rows(client(fake_price_api()).day_ahead(DAY))
     assert rows[0] == {"ts": "2026-12-11T23:00:00+00:00", "price_eur_per_kwh": 0.1}
+
+
+# ---------- EnergyZero, the second source ----------
+
+def energyzero(transport) -> EnergyZeroClient:
+    return EnergyZeroClient("https://energyzero.test", transport=transport)
+
+
+def test_energyzero_prices_per_quarter():
+    prices = energyzero(fake_energyzero_api({13: 0.05})).day_ahead(DAY)
+    assert list(prices["ts"]) == list(quarters_of_day(DAY))
+    at_13 = prices[prices["ts"].dt.tz_convert(TZ).dt.hour == 13]
+    assert (at_13["price_eur_per_kwh"] == 0.05).all() and prices["price_eur_per_kwh"].iloc[0] == 0.1
+
+
+def test_energyzero_asks_for_the_dutch_day_per_quarter():
+    seen = []
+
+    def handle(request):
+        seen.append(dict(request.url.params))
+        return httpx.Response(404)
+    assert energyzero(httpx.MockTransport(handle)).day_ahead(DAY).empty   # 404: no prices yet
+    assert seen == [{"energyType": "ENERGY_TYPE_ELECTRICITY", "date": "12-12-2026",
+                     "interval": "INTERVAL_QUARTER"}]
+
+
+def test_energyzero_errors_become_price_errors():
+    with pytest.raises(PriceError, match="returned 503"):
+        energyzero(fake_energyzero_api(status=503)).day_ahead(DAY)
+
+
+# ---------- one source after the other ----------
+
+def counting(transport):
+    """Wraps a transport and counts the requests."""
+    calls = []
+
+    def handle(request):
+        calls.append(request)
+        return transport.handle_request(request)
+    return httpx.MockTransport(handle), calls
+
+
+def test_second_source_after_retries_of_the_first():
+    down, down_calls = counting(fake_price_api(status=503))
+    up, up_calls = counting(fake_energyzero_api())
+    prices, source = fetch_day_ahead(DAY, [client(down), energyzero(up)], attempts=3, pause=0)
+    assert source == "energyzero" and len(prices) == 96
+    assert len(down_calls) == 3 and len(up_calls) == 1
+
+
+def test_first_source_wins_when_it_works():
+    _, source = fetch_day_ahead(DAY, [client(fake_price_api()), energyzero(fake_energyzero_api())],
+                                attempts=3, pause=0)
+    assert source == "energy-charts"
+
+
+def test_source_without_prices_yet_is_not_retried():
+    empty, empty_calls = counting(httpx.MockTransport(
+        lambda r: httpx.Response(200, json={"unix_seconds": [], "price": [], "unit": "EUR / MWh"})))
+    _, source = fetch_day_ahead(DAY, [client(empty), energyzero(fake_energyzero_api())],
+                                attempts=3, pause=0)
+    assert source == "energyzero" and len(empty_calls) == 1
+
+
+def test_no_source_has_prices():
+    assert fetch_day_ahead(DAY, [client(fake_price_api(status=503)),
+                                 energyzero(fake_energyzero_api(status=500))],
+                           attempts=2, pause=0) is None

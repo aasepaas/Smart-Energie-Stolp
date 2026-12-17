@@ -107,6 +107,7 @@ services:
       BACKEND_API_URL: http://backend-api:8001/v1
       SES_TOKEN_PROCESSING: dev-processing
       SES_TOKEN_FRONTEND: dev-frontend
+      TRAINING_PIPELINE_URL: http://training-pipeline:8003
     depends_on:
       backend-api:
         condition: service_healthy
@@ -163,7 +164,7 @@ services:
       BACKEND_API_URL: http://backend-api:8001/v1
       SES_TOKEN_FORECAST: dev-forecast
       MLFLOW_TRACKING_URI: http://mlflow:5000
-      RUN_TIME: "20:00"                      # local time (Europe/Amsterdam)
+      RUN_TIME: "15:10"                      # local time (Europe/Amsterdam)
     depends_on:
       backend-api:
         condition: service_healthy

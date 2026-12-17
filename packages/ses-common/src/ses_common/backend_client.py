@@ -5,6 +5,7 @@
     list_forecasts         GET   /forecasts?start&end&run_date
     list_advice            GET   /advice?start_date&end_date
     list_appliances        GET   /appliances
+    list_energy_prices     GET   /energy-prices?start&end
     record_advice_effects  PATCH /advice/effects              in batches of 10,000
     add_forecasts          POST  /forecasts                   in batches of 10,000
     upsert_energy_prices   PUT   /energy-prices               in batches of 10,000
@@ -14,7 +15,7 @@ Address and token are passed in by the service, which reads them from its config
 """
 
 from collections.abc import Iterable
-from datetime import date
+from datetime import date, datetime
 
 import httpx
 import pandas as pd
@@ -99,6 +100,11 @@ class BackendClient:
         """Advice in [start_date, end_date], including feedback and measured effect."""
         return self._request("GET", "/advice", params={"start_date": start_date.isoformat(),
                                                        "end_date": end_date.isoformat()})
+
+    def list_energy_prices(self, start: datetime, end: datetime) -> list[dict]:
+        """Stored day-ahead prices in [start, end): [{"ts", "price_eur_per_kwh"}]."""
+        return self._request("GET", "/energy-prices",
+                             params={"start": start.isoformat(), "end": end.isoformat()})
 
     def list_appliances(self) -> list[dict]:
         """Flexible appliances per participant with their comfort window (optimizer input)."""

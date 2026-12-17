@@ -21,11 +21,15 @@ class Settings:
     # are published in the early afternoon, so at 20:00 they are there.
     run_time: time = field(default_factory=lambda: time(20, 0))
 
-    # Price client: day-ahead prices per quarter hour (the 'Apex data API' in C4). Empty
-    # address = no prices; the advice then only looks at the surplus.
+    # Price client: day-ahead prices per quarter hour. First Energy-Charts (the 'Apex data
+    # API' in C4), then EnergyZero, then the prices already in the database. An empty
+    # address skips that source; with no prices at all the advice only looks at the surplus.
     price_api_url: str = "https://api.energy-charts.info"
+    price_fallback_url: str = "https://public.api.energyzero.nl"
     price_bidding_zone: str = "NL"
     price_timeout: float = 30
+    price_attempts: int = 3           # tries per source
+    price_retry_seconds: float = 20   # pause between two tries
 
     # Optimizer and ranker
     surplus_quantile: str = "p10"     # feed-in for the surplus: p10 (cautious, as in C4) or p50
@@ -49,8 +53,11 @@ class Settings:
             run_time=time.fromisoformat(env("RUN_TIME", "20:00")),
             heartbeat_file=env("HEARTBEAT_FILE", cls.heartbeat_file),
             price_api_url=env("PRICE_API_URL", cls.price_api_url),
+            price_fallback_url=env("PRICE_FALLBACK_URL", cls.price_fallback_url),
             price_bidding_zone=env("PRICE_BIDDING_ZONE", cls.price_bidding_zone),
             price_timeout=float(env("PRICE_TIMEOUT", cls.price_timeout)),
+            price_attempts=int(env("PRICE_ATTEMPTS", cls.price_attempts)),
+            price_retry_seconds=float(env("PRICE_RETRY_SECONDS", cls.price_retry_seconds)),
             surplus_quantile=env("ADVICE_SURPLUS_QUANTILE", cls.surplus_quantile),
             price_weight=float(env("ADVICE_PRICE_WEIGHT", cls.price_weight)),
             impact_high_kwh=float(env("ADVICE_IMPACT_HIGH_KWH", cls.impact_high_kwh)),

@@ -175,6 +175,27 @@ def test_without_prices_the_advice_only_looks_at_the_surplus(settings, productio
     assert run.advice and all(a.plan.cost_eur is None for a in run.advice)
 
 
+def test_second_price_api_when_the_first_is_down(settings, production_model, make_backend):
+    from conftest import fake_energyzero_api
+    from forecast_pipeline.price_client import EnergyZeroClient
+    backend, client = make_backend({"KV01": PARTICIPANT_A}, APPLIANCES)
+    sources = [price_client(status=503),
+               EnergyZeroClient("https://energyzero.test", transport=fake_energyzero_api())]
+    run = run_forecast_run(settings, day=DAY, backend=client, prices=sources)
+    assert run.summary["prices"]["source"] == "energyzero"
+    assert len(backend.prices) == 96 and run.advice
+
+
+def test_prices_from_the_database_when_no_api_works(settings, production_model, make_backend):
+    backend, client = make_backend({"KV01": PARTICIPANT_A}, APPLIANCES)
+    run_forecast_run(settings, day=DAY, backend=client, prices=price_client())   # stores prices
+    puts = backend.requests.count(("PUT", "/energy-prices"))
+    run = run_forecast_run(settings, day=DAY, backend=client, prices=price_client(status=503))
+    assert run.summary["prices"]["source"] == "database" and run.summary["prices"]["quarters"] == 96
+    assert backend.requests.count(("PUT", "/energy-prices")) == puts   # not written again
+    assert run.advice and all(a.plan.cost_eur is not None for a in run.advice)
+
+
 def test_dry_run_stores_no_prices_and_no_advice(settings, production_model, make_backend):
     backend, client = make_backend({"KV01": PARTICIPANT_A}, APPLIANCES)
     run = run_forecast_run(settings, day=DAY, store=False, backend=client, prices=price_client())

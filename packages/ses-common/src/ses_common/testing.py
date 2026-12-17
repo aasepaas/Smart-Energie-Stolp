@@ -128,6 +128,10 @@ class FakeBackend:
             return httpx.Response(201, json={"count": len(rows)})
         if request.method == "GET" and path == "/appliances":
             return httpx.Response(200, json=self.appliances)
+        if request.method == "GET" and path == "/energy-prices":
+            start, end = (pd.Timestamp(request.url.params[k]) for k in ("start", "end"))
+            return httpx.Response(200, json=[r for ts, r in sorted(self.prices.items())
+                                             if start <= pd.Timestamp(ts) < end])
         if request.method == "PUT" and path == "/energy-prices":
             rows = json.loads(request.content)
             self.prices.update({r["ts"]: r for r in rows})

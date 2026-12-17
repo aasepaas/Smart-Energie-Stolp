@@ -7,13 +7,14 @@ Every evening at RUN_TIME (local time) it forecasts tomorrow, in this order:
 3. weather client: the weather forecast per quarter hour for tomorrow;
 4. forecaster: P10/P50/P90 per meter, summed per participant;
 5. backend client: the forecasts per participant to POST /v1/forecasts;
-6. price client: the day-ahead prices per quarter to PUT /v1/energy-prices;
+6. price client: the day-ahead prices per quarter, from Energy-Charts, else EnergyZero,
+   else the prices already in the database; new prices to PUT /v1/energy-prices;
 7. optimizer: every flexible appliance (GET /v1/appliances) at its best moment within its
    comfort window, by the expected surplus of the community and the price;
 8. ranker: the top 3 advice per participant to PUT /v1/advice.
 
-Without prices (API not reachable, or PRICE_API_URL empty) the run goes on, and the advice
-only looks at the surplus. The acceptance model of C4 does not exist yet.
+Without prices (no source has them) the run goes on, and the advice only looks at the
+surplus. The acceptance model of C4 does not exist yet.
 """
 
 import logging
@@ -30,7 +31,7 @@ from ses_common.features import TZ, quarters_of_day
 
 from . import forecaster, model_loader, optimizer, price_client, ranker, weather_client
 from .config import Settings
-from .price_client import PriceClient, PriceError
+from .price_client import EnergyZeroClient, PriceClient
 
 log = logging.getLogger("forecast_pipeline")
 ZONE = ZoneInfo(TZ)
@@ -46,7 +47,7 @@ class ForecastRun:
 
 def run_forecast_run(settings: Settings, day: date | None = None, store: bool = True,
                      backend: BackendClient | None = None,
-                     prices: PriceClient | None = None) -> ForecastRun:
+                     prices: list | None = None) -> ForecastRun:
     """Forecasts one day (default: tomorrow), stores it per participant, and makes the
     advice for that day.
 
@@ -87,9 +88,9 @@ def run_forecast_run(settings: Settings, day: date | None = None, store: bool = 
     written = backend.add_forecasts(rows) if store and rows else 0
 
     # 6. Day-ahead prices
-    day_prices = fetch_prices(settings, day, prices)
+    day_prices, price_source = fetch_prices(settings, day, backend, prices)
     prices_written = 0
-    if store and day_prices is not None:
+    if store and day_prices is not None and price_source != "database":
         prices_written = backend.upsert_energy_prices(price_client.to_rows(day_prices))
 
     # 7. Optimizer: every flexible appliance at its best moment
@@ -118,6 +119,7 @@ def run_forecast_run(settings: Settings, day: date | None = None, store: bool = 
         "meters_not_in_model": not_in_model,
         "community": forecaster.summarise(total),
         "prices": None if day_prices is None else {
+            "source": price_source,
             "quarters": len(day_prices),
             "min_eur_per_kwh": float(day_prices["price_eur_per_kwh"].min()),
             "max_eur_per_kwh": float(day_prices["price_eur_per_kwh"].max()),
@@ -145,30 +147,46 @@ def run_forecast_run(settings: Settings, day: date | None = None, store: bool = 
     return ForecastRun(summary, per_meter, day_prices, advice)
 
 
-def fetch_prices(settings: Settings, day: date, client: PriceClient | None = None) -> pd.DataFrame | None:
-    """The day-ahead prices of the day, or None when there are none (the run goes on)."""
-    if client is None:
-        if not settings.price_api_url:
-            log.info("PRICE_API_URL is empty: no day-ahead prices, the advice only looks at "
-                     "the surplus")
-            return None
-        client = PriceClient(settings.price_api_url, settings.price_bidding_zone,
-                             settings.price_timeout)
-    try:
-        prices = client.day_ahead(day)
-    except PriceError as exc:
-        log.warning("No day-ahead prices for %s, the advice only looks at the surplus: %s", day, exc)
-        return None
-    if prices.empty:
-        log.warning("The day-ahead prices for %s are not published yet; the advice only looks "
-                    "at the surplus", day)
-        return None
+def price_sources(settings: Settings) -> list:
+    """The price APIs in order of preference; a source without an address is left out."""
+    sources = []
+    if settings.price_api_url:
+        sources.append(PriceClient(settings.price_api_url, settings.price_bidding_zone,
+                                   settings.price_timeout))
+    if settings.price_fallback_url:
+        sources.append(EnergyZeroClient(settings.price_fallback_url, settings.price_timeout))
+    return sources
+
+
+def fetch_prices(settings: Settings, day: date, backend: BackendClient,
+                 sources: list | None = None) -> tuple[pd.DataFrame | None, str | None]:
+    """The day-ahead prices of the day and where they come from: the first price API that has
+    them, else the prices already in the database. (None, None) when there are none; the
+    run goes on and the advice only looks at the surplus."""
+    if sources is None:
+        sources = price_sources(settings)
+    elif not isinstance(sources, list):
+        sources = [sources]
+    found = price_client.fetch_day_ahead(day, sources, settings.price_attempts,
+                                         settings.price_retry_seconds)
+    if found is not None:
+        prices, source = found
+    else:
+        quarters = quarters_of_day(day)
+        stored = backend.list_energy_prices(quarters[0], quarters[-1] + pd.Timedelta(minutes=15))
+        if not stored:
+            log.warning("No day-ahead prices for %s from %s or the database; the advice only "
+                        "looks at the surplus", day, " or ".join(s.name for s in sources) or "no API")
+            return None, None
+        prices = pd.DataFrame({"ts": pd.to_datetime([r["ts"] for r in stored], utc=True),
+                               "price_eur_per_kwh": [float(r["price_eur_per_kwh"]) for r in stored]})
+        source = "database"
     expected = len(quarters_of_day(day))
     if len(prices) < expected:
         log.warning("Day-ahead prices for only %d of %d quarters of %s", len(prices), expected, day)
-    log.info("Day-ahead prices for %s: %d quarters, %.3f to %.3f EUR/kWh", day, len(prices),
-             prices["price_eur_per_kwh"].min(), prices["price_eur_per_kwh"].max())
-    return prices
+    log.info("Day-ahead prices for %s from %s: %d quarters, %.3f to %.3f EUR/kWh", day, source,
+             len(prices), prices["price_eur_per_kwh"].min(), prices["price_eur_per_kwh"].max())
+    return prices, source
 
 
 def load_appliances(backend: BackendClient) -> list[optimizer.Appliance]:

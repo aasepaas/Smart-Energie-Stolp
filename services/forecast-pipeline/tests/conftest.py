@@ -27,9 +27,10 @@ def settings(tmp_path, monkeypatch):
     monkeypatch.chdir(tmp_path)  # MLflow puts its artifacts in ./mlruns
     monkeypatch.setenv("MLFLOW_DISABLE_AGENT_HINT", "1")
     use_fake_weather(monkeypatch)
-    # No price API: a test that wants prices passes a PriceClient with a fake transport
+    # No price API: a test that wants prices passes a client with a fake transport
     return Settings(backend_api_url="http://backend-api/v1", backend_token=TOKEN,
-                    mlflow_tracking_uri=f"sqlite:///{tmp_path}/mlflow.db", price_api_url="")
+                    mlflow_tracking_uri=f"sqlite:///{tmp_path}/mlflow.db", price_api_url="",
+                    price_fallback_url="", price_retry_seconds=0)
 
 
 def register_model(settings: Settings, tmp_path, alias: str | None = "production") -> str:
@@ -95,4 +96,25 @@ def fake_price_api(prices_per_hour: dict[int, float] | None = None, step_minutes
         return httpx.Response(200, json={"license_info": "test", "unix_seconds":
                                          [int(t.timestamp()) for t in ts],
                                          "price": price, "unit": "EUR / MWh", "deprecated": False})
+    return httpx.MockTransport(handle)
+
+
+def fake_energyzero_api(prices_per_hour: dict[int, float] | None = None, status: int = 200):
+    """httpx transport that answers like EnergyZero (public/v1/prices), in EUR/kWh."""
+    import httpx
+    import pandas as pd
+
+    from ses_common.features import TZ, quarters_of_day
+
+    def handle(request: httpx.Request) -> httpx.Response:
+        if status != 200:
+            return httpx.Response(status, text="error")
+        day = pd.Timestamp(pd.to_datetime(request.url.params["date"], format="%d-%m-%Y")).date()
+        ts = quarters_of_day(day)
+        hours = ts.tz_convert(TZ).hour
+        base = [{"start": t.strftime("%Y-%m-%dT%H:%M:%SZ"),
+                 "end": (t + pd.Timedelta(minutes=15)).strftime("%Y-%m-%dT%H:%M:%SZ"),
+                 "price": {"value": (prices_per_hour or {}).get(h, 0.10)}}
+                for t, h in zip(ts, hours)]
+        return httpx.Response(200, json={"base": base, "all_in_with_vat": []})
     return httpx.MockTransport(handle)
