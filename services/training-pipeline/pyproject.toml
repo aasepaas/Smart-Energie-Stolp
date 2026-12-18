@@ -1,0 +1,26 @@
+[project]
+name = "training-pipeline"
+version = "0.1.0"
+description = "SES Ingest and training pipeline: measures the effect of advice and trains the LightGBM forecast model"
+requires-python = ">=3.12"
+dependencies = [
+    "ses-common",  # packages/ses-common: Backend client, weather, features, forecast model
+    "fastapi>=0.115",
+    "uvicorn[standard]>=0.30",
+]
+
+[project.optional-dependencies]
+dev = ["pytest>=8"]
+
+[project.scripts]
+ses-train = "training_pipeline.__main__:main"
+
+[build-system]
+requires = ["setuptools>=68"]
+build-backend = "setuptools.build_meta"
+
+[tool.setuptools.packages.find]
+where = ["src"]
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
